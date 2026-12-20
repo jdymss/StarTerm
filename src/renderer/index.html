@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+  <title>StarTerm</title>
+  <link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- 经典 NetTerm 工具栏 -->
+    <header class="toolbar">
+      <div class="toolbar-group">
+        <button id="btn-directory" class="nt-btn" title="打开电话簿 (Ctrl+D)">
+          <span class="btn-icon">📒</span>
+          <span>电话簿</span>
+        </button>
+        <button id="btn-quick-connect" class="nt-btn" title="快速连接 (Ctrl+N)">
+          <span class="btn-icon">⚡</span>
+          <span>快速连接</span>
+        </button>
+        <button id="btn-reconnect" class="nt-btn" title="重新连接 (Ctrl+R)">
+          <span class="btn-icon">🔄</span>
+          <span>重连</span>
+        </button>
+        <button id="btn-disconnect" class="nt-btn" title="断开当前连接 (Ctrl+W)">
+          <span class="btn-icon">🔌</span>
+          <span>断开</span>
+        </button>
+      </div>
+
+      <div class="toolbar-sep"></div>
+
+      <div class="toolbar-group">
+        <button id="btn-copy" class="nt-btn" title="复制选中文本">
+          <span class="btn-icon">📋</span>
+          <span>复制</span>
+        </button>
+        <button id="btn-paste" class="nt-btn" title="粘贴到终端">
+          <span class="btn-icon">📥</span>
+          <span>粘贴</span>
+        </button>
+        <button id="btn-clear" class="nt-btn" title="清除屏幕 (Ctrl+K)">
+          <span class="btn-icon">🧹</span>
+          <span>清屏</span>
+        </button>
+        <button id="btn-log" class="nt-btn" title="开启/停止会话日志 (Ctrl+L)">
+          <span class="btn-icon">📝</span>
+          <span>日志</span>
+        </button>
+      </div>
+
+      <div class="toolbar-sep"></div>
+
+      <div class="toolbar-group">
+        <label class="toolbar-label" for="theme-select">配色:</label>
+        <select id="theme-select" class="nt-select" title="切换终端配色方案"></select>
+        <button id="btn-macros" class="nt-btn" title="编辑 F1-F12 功能键">
+          <span class="btn-icon">⌨️</span>
+          <span>功能键</span>
+        </button>
+        <button id="btn-settings" class="nt-btn" title="终端外观设置">
+          <span class="btn-icon">⚙️</span>
+          <span>设置</span>
+        </button>
+        <button id="btn-lock" class="nt-btn" title="锁定客户端 / 主密码">
+          <span class="btn-icon">🔒</span>
+          <span>安全锁</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 多会话标签栏 -->
+    <nav id="tab-bar" class="tab-bar">
+      <div id="tabs-container" class="tabs-container"></div>
+      <button id="btn-new-tab" class="tab-add-btn" title="新建快速连接">＋ 新建会话</button>
+    </nav>
+
+    <!-- 主终端工作区 -->
+    <main id="terminal-workspace" class="terminal-workspace">
+      <div id="empty-welcome" class="welcome-panel">
+        <div class="welcome-card">
+          <div class="welcome-logo">StarTerm 桌面终端</div>
+          <p class="welcome-sub">致敬经典 NetTerm 5.4 · 支持 SSH2 / Telnet 多标签终端、加密电话簿与 F1–F12 快捷指令栏</p>
+          <div class="welcome-actions">
+            <button id="welcome-btn-dir" class="nt-primary-btn">📒 打开电话簿连接</button>
+            <button id="welcome-btn-quick" class="nt-btn">⚡ 快速连接主机</button>
+          </div>
+          <div class="welcome-tips">
+            <div>快捷键：<code>Ctrl+D</code> 电话簿 · <code>Ctrl+N</code> 快速连接 · <code>F1–F12</code> 发送宏指令</div>
+          </div>
+        </div>
+      </div>
+      <div id="terminals-container" class="terminals-container"></div>
+    </main>
+
+    <!-- NetTerm 经典底部 F1-F12 功能键快捷栏 -->
+    <section id="macro-bar" class="macro-bar" aria-label="功能键快捷栏"></section>
+
+    <!-- 经典底部状态栏 -->
+    <footer class="status-bar">
+      <div id="status-message" class="status-cell status-main">就绪 - 请通过“电话簿”或“快速连接”建立会话</div>
+      <div id="status-protocol" class="status-cell">协议: --</div>
+      <div id="status-size" class="status-cell">80 × 24</div>
+      <div id="status-log" class="status-cell">日志: 关闭</div>
+      <div id="status-timer" class="status-cell">00:00:00</div>
+    </footer>
+  </div>
+
+  <!-- 通用模态框容器 -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <!-- 电话簿 / 站点地址簿 -->
+    <div id="modal-directory" class="nt-dialog hidden" style="width: 760px;">
+      <div class="dialog-titlebar">
+        <span>📒 电话簿 / 站点地址簿 (Phone Directory)</span>
+        <button class="dialog-close" data-close="modal-directory">✕</button>
+      </div>
+      <div class="dialog-body directory-layout">
+        <div class="directory-list-pane">
+          <div class="pane-toolbar">
+            <input id="site-search" type="text" class="nt-input" placeholder="搜索站点名称或主机..." />
+            <button id="btn-add-site" class="nt-btn">＋ 新增</button>
+          </div>
+          <ul id="site-list" class="site-list"></ul>
+        </div>
+        <form id="site-form" class="directory-form-pane">
+          <input type="hidden" id="site-id" />
+          <div class="form-row">
+            <label>站点名称</label>
+            <input id="site-name" type="text" class="nt-input" placeholder="例如：生产服务器-01" />
+          </div>
+          <div class="form-row-2">
+            <div class="form-row">
+              <label>分组</label>
+              <input id="site-group" type="text" class="nt-input" value="默认分组" />
+            </div>
+            <div class="form-row">
+              <label>连接协议</label>
+              <select id="site-protocol" class="nt-select">
+                <option value="ssh">SSH2 (推荐)</option>
+                <option value="telnet">Telnet (明文)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="form-row">
+              <label>主机地址 / IP *</label>
+              <input id="site-host" type="text" class="nt-input" required placeholder="192.168.1.10" />
+            </div>
+            <div class="form-row">
+              <label>端口 *</label>
+              <input id="site-port" type="number" class="nt-input" value="22" min="1" max="65535" />
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div class="form-row">
+              <label>用户名</label>
+              <input id="site-username" type="text" class="nt-input" placeholder="root" />
+            </div>
+            <div class="form-row">
+              <label>认证方式</label>
+              <select id="site-authtype" class="nt-select">
+                <option value="password">密码认证</option>
+                <option value="privateKey">SSH 私钥认证</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <label id="site-password-label">密码（留空则保留原已保存密码）</label>
+            <input id="site-password" type="password" class="nt-input" placeholder="输入密码或私钥口令" />
+          </div>
+          <div class="form-row" id="site-key-row" style="display:none;">
+            <label>SSH 私钥内容（PEM / OpenSSH 格式）</label>
+            <textarea id="site-privatekey" class="nt-textarea" rows="3" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+          </div>
+          <div class="form-row-2">
+            <div class="form-row">
+              <label>终端仿真类型</label>
+              <select id="site-termtype" class="nt-select">
+                <option value="xterm-256color">xterm-256color</option>
+                <option value="vt100">vt100</option>
+                <option value="ansi">ansi</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label>Telnet 自动发送指令</label>
+              <input id="site-autologin" type="text" class="nt-input" placeholder="可选，如 admin\r" />
+            </div>
+          </div>
+          <div id="site-telnet-warn" class="warn-banner hidden">
+            ⚠️ 注意：Telnet 协议以明文传输数据与密码，建议公网环境优先使用 SSH2。
+          </div>
+          <div class="form-actions">
+            <button type="button" id="btn-delete-site" class="nt-danger-btn">删除站点</button>
+            <div class="spacer"></div>
+            <button type="submit" class="nt-btn">💾 保存配置</button>
+            <button type="button" id="btn-connect-site" class="nt-primary-btn">🔌 立即连接</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- 快速连接弹窗 -->
+    <div id="modal-quick" class="nt-dialog hidden" style="width: 440px;">
+      <div class="dialog-titlebar">
+        <span>⚡ 快速连接 (Quick Connect)</span>
+        <button class="dialog-close" data-close="modal-quick">✕</button>
+      </div>
+      <form id="quick-form" class="dialog-body">
+        <div class="form-row-2">
+          <div class="form-row">
+            <label>协议</label>
+            <select id="quick-protocol" class="nt-select">
+              <option value="ssh">SSH2</option>
+              <option value="telnet">Telnet (明文)</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label>端口</label>
+            <input id="quick-port" type="number" class="nt-input" value="22" min="1" max="65535" />
+          </div>
+        </div>
+        <div class="form-row">
+          <label>主机地址 / IP *</label>
+          <input id="quick-host" type="text" class="nt-input" required placeholder="例如 192.168.1.100" />
+        </div>
+        <div class="form-row">
+          <label>用户名</label>
+          <input id="quick-username" type="text" class="nt-input" placeholder="root" />
+        </div>
+        <div class="form-row">
+          <label>密码</label>
+          <input id="quick-password" type="password" class="nt-input" placeholder="输入登录密码（不落盘）" />
+        </div>
+        <div id="quick-telnet-warn" class="warn-banner hidden">
+          ⚠️ Telnet 为明文传输协议，请仅在可信内网或设备调试时使用。
+        </div>
+        <div class="form-actions">
+          <div class="spacer"></div>
+          <button type="button" class="nt-btn" data-close="modal-quick">取消</button>
+          <button type="submit" class="nt-primary-btn">连接</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- 功能键编辑器 -->
+    <div id="modal-macros" class="nt-dialog hidden" style="width: 600px;">
+      <div class="dialog-titlebar">
+        <span>⌨️ 编辑功能键快捷栏 (F1 - F12)</span>
+        <button class="dialog-close" data-close="modal-macros">✕</button>
+      </div>
+      <form id="macros-form" class="dialog-body">
+        <p class="hint-text">支持转义符：<code>\r</code> 回车、<code>\n</code> 换行、<code>^C</code> 中断信号。</p>
+        <div id="macros-editor-list" class="macros-editor-list"></div>
+        <div class="form-actions">
+          <div class="spacer"></div>
+          <button type="button" class="nt-btn" data-close="modal-macros">取消</button>
+          <button type="submit" class="nt-primary-btn">保存功能键</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- 终端设置 -->
+    <div id="modal-settings" class="nt-dialog hidden" style="width: 460px;">
+      <div class="dialog-titlebar">
+        <span>⚙️ 终端外观与参数设置</span>
+        <button class="dialog-close" data-close="modal-settings">✕</button>
+      </div>
+      <form id="settings-form" class="dialog-body">
+        <div class="form-row">
+          <label>终端字体</label>
+          <input id="set-fontfamily" type="text" class="nt-input" />
+        </div>
+        <div class="form-row-2">
+          <div class="form-row">
+            <label>字号 (px)</label>
+            <input id="set-fontsize" type="number" class="nt-input" min="10" max="28" />
+          </div>
+          <div class="form-row">
+            <label>回滚缓冲行数</label>
+            <input id="set-scrollback" type="number" class="nt-input" min="500" max="50000" />
+          </div>
+        </div>
+        <div class="form-row">
+          <label>默认终端仿真类型</label>
+          <select id="set-termtype" class="nt-select">
+            <option value="xterm-256color">xterm-256color</option>
+            <option value="vt100">vt100</option>
+            <option value="ansi">ansi</option>
+          </select>
+        </div>
+        <div class="form-actions">
+          <button type="button" id="btn-import-ini" class="nt-btn">导入 COLOR.INI</button>
+          <div class="spacer"></div>
+          <button type="button" class="nt-btn" data-close="modal-settings">取消</button>
+          <button type="submit" class="nt-primary-btn">应用并保存</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- 主密码与安全锁设置 -->
+    <div id="modal-master-password" class="nt-dialog hidden" style="width: 420px;">
+      <div class="dialog-titlebar">
+        <span>🔒 主密码安全保护</span>
+        <button class="dialog-close" data-close="modal-master-password">✕</button>
+      </div>
+      <form id="master-pw-form" class="dialog-body">
+        <p class="hint-text">设置主密码后，所有电话簿密码与私钥将使用主密码派生的密钥加密，启动及解锁需验证。</p>
+        <div class="form-row" id="old-pw-row" style="display:none;">
+          <label>当前主密码</label>
+          <input id="mp-old" type="password" class="nt-input" />
+        </div>
+        <div class="form-row">
+          <label>新主密码（至少 6 位）</label>
+          <input id="mp-new" type="password" class="nt-input" required minlength="6" />
+        </div>
+        <div class="form-row">
+          <label>确认新主密码</label>
+          <input id="mp-confirm" type="password" class="nt-input" required minlength="6" />
+        </div>
+        <div class="form-actions">
+          <div class="spacer"></div>
+          <button type="button" class="nt-btn" data-close="modal-master-password">取消</button>
+          <button type="submit" class="nt-primary-btn">保存主密码</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- 帮助说明 -->
+    <div id="modal-help" class="nt-dialog hidden" style="width: 500px;">
+      <div class="dialog-titlebar">
+        <span>❓ 快捷键与宏语法说明</span>
+        <button class="dialog-close" data-close="modal-help">✕</button>
+      </div>
+      <div class="dialog-body">
+        <ul class="help-list">
+          <li><code>Ctrl + D</code>：打开电话簿（站点地址簿）</li>
+          <li><code>Ctrl + N</code>：打开快速连接弹窗</li>
+          <li><code>Ctrl + R</code>：重新连接当前活动会话</li>
+          <li><code>Ctrl + W</code>：断开当前活动会话</li>
+          <li><code>Ctrl + L</code>：开启 / 停止当前会话日志录制</li>
+          <li><code>Ctrl + K</code>：清除当前终端屏幕</li>
+          <li><code>F1 – F12</code>：一键发送对应功能键预设命令</li>
+        </ul>
+        <div class="form-actions">
+          <div class="spacer"></div>
+          <button type="button" class="nt-primary-btn" data-close="modal-help">知道了</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 锁屏遮罩层 -->
+  <div id="lock-overlay" class="lock-overlay hidden">
+    <form id="unlock-form" class="nt-dialog" style="width: 380px;">
+      <div class="dialog-titlebar">
+        <span>🔐 StarTerm 已锁定</span>
+      </div>
+      <div class="dialog-body">
+        <p class="hint-text">请输入主密码以解锁电话簿与终端工作区。</p>
+        <div class="form-row">
+          <label>主密码</label>
+          <input id="unlock-password" type="password" class="nt-input" required autofocus />
+        </div>
+        <div id="unlock-error" class="error-text hidden"></div>
+        <div class="form-actions">
+          <div class="spacer"></div>
+          <button type="submit" class="nt-primary-btn">解锁</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script>
+  <script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+name: 编译并同步发布到 Releases
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '发布版本标签（如 v1.0.0）'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: 单元测试与语法校验
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+
+      - name: 配置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 安装依赖
+        run: npm install
+
+      - name: 运行核心测试与语法检查
+        run: |
+          npm test
+          node -c src/main/main.js
+          node -c src/main/preload.js
+          node -c src/renderer/app.js
+
+  build:
+    name: 编译打包 (${{ matrix.platform }})
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win
+            cli_flags: --win nsis portable
+          - os: ubuntu-latest
+            platform: linux
+            cli_flags: --linux AppImage
+          - os: macos-latest
+            platform: mac
+            cli_flags: --mac dmg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+
+      - name: 配置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 安装依赖
+        run: npm install
+
+      - name: 使用 electron-builder 编译打包
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder ${{ matrix.cli_flags }} --publish never --config.npmRebuild=false
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: starterm-${{ matrix.platform }}
+          path: |
+            dist/*.exe
+            dist/*.AppImage
+            dist/*.dmg
+            dist/*.blockmap
+          if-no-files-found: error
+
+  release:
+    name: 同步上传至 GitHub Releases
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: 下载全平台构建产物
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: 生成 SHA256 校验文件
+        working-directory: release-assets
+        run: sha256sum * > SHA256SUMS.txt
+
+      - name: 创建或更新 GitHub Release 并上传产物
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" release-assets/* --clobber
+          else
+            gh release create "$TAG_NAME" release-assets/* \
+              --title "StarTerm $TAG_NAME" \
+              --notes "StarTerm 跨平台桌面终端自动编译发布包（含 Windows 安装版/便携版、Linux AppImage、macOS DMG 及 SHA256 校验文件）。"
+          fi

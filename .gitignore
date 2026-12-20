@@ -1,0 +1,28 @@
+# 依赖与构建产物
+node_modules/
+dist/
+out/
+build/
+
+# 密钥、环境变量与证书（严禁上传）
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.token
+secrets/
+
+# 本地保险箱与会话日志（含个人站点配置）
+*vault*.json
+starterm-data/
+netterm-data/
+logs/
+*.log
+
+# 系统与编辑器缓存
+.DS_Store
+Thumbs.db
+*.swp
+*.tmp

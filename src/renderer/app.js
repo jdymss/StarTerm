@@ -1,0 +1,708 @@
+'use strict';
+
+(() => {
+  const api = window.nettermAPI;
+
+  const state = {
+    themes: {},
+    settings: {},
+    macros: [],
+    sites: [],
+    selectedSiteId: null,
+    sessions: new Map(),
+    activeSessionId: null,
+    sessionCounter: 0,
+    hasMasterPassword: false,
+  };
+
+  // DOM 快捷引用
+  const $ = (id) => document.getElementById(id);
+
+  function formatDuration(ms) {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const h = String(Math.floor(totalSec / 3600)).padStart(2, '0');
+    const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+    const s = String(totalSec % 60).padStart(2, '0');
+    return `${h}:${m}:${s}`;
+  }
+
+  function updateStatusBar() {
+    const session = state.sessions.get(state.activeSessionId);
+    if (!session) {
+      $('status-message').textContent = '就绪 - 请通过“电话簿”或“快速连接”建立会话';
+      $('status-protocol').textContent = '协议: --';
+      $('status-size').textContent = '80 × 24';
+      $('status-log').textContent = '日志: 关闭';
+      $('status-timer').textContent = '00:00:00';
+      $('btn-log').classList.remove('active');
+      return;
+    }
+
+    $('status-message').textContent = session.statusMessage || session.title;
+    $('status-protocol').textContent = `协议: ${session.protocol.toUpperCase()}`;
+    $('status-size').textContent = `${session.term.cols} × ${session.term.rows}`;
+    $('status-log').textContent = session.logging ? '日志: 录制中' : '日志: 关闭';
+    $('btn-log').classList.toggle('active', Boolean(session.logging));
+
+    if (session.connectedAt && session.status === 'connected') {
+      $('status-timer').textContent = formatDuration(Date.now() - session.connectedAt);
+    } else {
+      $('status-timer').textContent = '00:00:00';
+    }
+  }
+
+  setInterval(updateStatusBar, 1000);
+
+  function showModal(modalId) {
+    $('modal-backdrop').classList.remove('hidden');
+    document.querySelectorAll('.nt-dialog').forEach((el) => {
+      if (el.closest('#lock-overlay')) return;
+      el.classList.add('hidden');
+    });
+    $(modalId).classList.remove('hidden');
+  }
+
+  function closeAllModals() {
+    $('modal-backdrop').classList.add('hidden');
+    document.querySelectorAll('#modal-backdrop .nt-dialog').forEach((el) => {
+      el.classList.add('hidden');
+    });
+  }
+
+  document.querySelectorAll('[data-close]').forEach((btn) => {
+    btn.addEventListener('click', closeAllModals);
+  });
+
+  function renderThemeSelect() {
+    const sel = $('theme-select');
+    sel.innerHTML = '';
+    for (const name of Object.keys(state.themes)) {
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = name;
+      if (name === state.settings.theme) {
+        opt.selected = true;
+      }
+      sel.appendChild(opt);
+    }
+  }
+
+  function applyThemeToSessions(themeName) {
+    const theme = state.themes[themeName];
+    if (!theme) return;
+    for (const session of state.sessions.values()) {
+      session.term.options.theme = theme;
+      session.term.options.fontFamily = state.settings.fontFamily;
+      session.term.options.fontSize = Number(state.settings.fontSize) || 15;
+      session.fitAddon.fit();
+      api.resizeSession(session.id, session.term.cols, session.term.rows);
+    }
+  }
+
+  function renderMacroBar() {
+    const bar = $('macro-bar');
+    bar.innerHTML = '';
+    state.macros.forEach((m) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'macro-btn';
+      btn.title = `${m.key}: ${m.command}`;
+      btn.innerHTML = `<span class="macro-key">${m.key}</span><span class="macro-label">${escapeHtml(m.label)}</span>`;
+      btn.addEventListener('click', () => triggerMacro(m));
+      bar.appendChild(btn);
+    });
+  }
+
+  async function triggerMacro(macro) {
+    const session = state.sessions.get(state.activeSessionId);
+    if (!session) return;
+    const expanded = await api.expandMacro(macro.command);
+    api.writeSession(session.id, expanded);
+    session.term.focus();
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function renderTabs() {
+    const container = $('tabs-container');
+    container.innerHTML = '';
+
+    for (const session of state.sessions.values()) {
+      const tab = document.createElement('div');
+      tab.className = `tab-item${session.id === state.activeSessionId ? ' active' : ''}`;
+      tab.innerHTML = `
+        <span class="tab-dot ${session.status}"></span>
+        <span>${escapeHtml(session.title)}</span>
+        <button class="tab-close" title="关闭会话">✕</button>
+      `;
+      tab.addEventListener('click', (e) => {
+        if (e.target.classList.contains('tab-close')) {
+          closeSession(session.id);
+          return;
+        }
+        activateSession(session.id);
+      });
+      container.appendChild(tab);
+    }
+
+    $('empty-welcome').classList.toggle('hidden', state.sessions.size > 0);
+  }
+
+  function activateSession(sessionId) {
+    state.activeSessionId = sessionId;
+    document.querySelectorAll('.terminal-pane').forEach((pane) => {
+      pane.classList.toggle('active', pane.dataset.sessionId === sessionId);
+    });
+    const session = state.sessions.get(sessionId);
+    if (session) {
+      setTimeout(() => {
+        session.fitAddon.fit();
+        session.term.focus();
+        api.resizeSession(session.id, session.term.cols, session.term.rows);
+      }, 20);
+    }
+    renderTabs();
+    updateStatusBar();
+  }
+
+  async function closeSession(sessionId) {
+    const session = state.sessions.get(sessionId);
+    if (!session) return;
+    await api.disconnectSession(sessionId);
+    session.resizeObserver.disconnect();
+    session.term.dispose();
+    session.pane.remove();
+    state.sessions.delete(sessionId);
+
+    if (state.activeSessionId === sessionId) {
+      const next = state.sessions.keys().next().value || null;
+      if (next) {
+        activateSession(next);
+      } else {
+        state.activeSessionId = null;
+        renderTabs();
+        updateStatusBar();
+      }
+    } else {
+      renderTabs();
+    }
+  }
+
+  async function createAndConnectSession(connectPayload, title) {
+    state.sessionCounter += 1;
+    const sessionId = `sess-${Date.now()}-${state.sessionCounter}`;
+
+    const pane = document.createElement('div');
+    pane.className = 'terminal-pane';
+    pane.dataset.sessionId = sessionId;
+    $('terminals-container').appendChild(pane);
+
+    const theme = state.themes[state.settings.theme] || Object.values(state.themes)[0];
+    const term = new window.Terminal({
+      cursorBlink: true,
+      fontFamily: state.settings.fontFamily,
+      fontSize: Number(state.settings.fontSize) || 15,
+      scrollback: Number(state.settings.scrollback) || 5000,
+      theme,
+    });
+    const fitAddon = new window.FitAddon.FitAddon();
+    term.loadAddon(fitAddon);
+    term.open(pane);
+    fitAddon.fit();
+
+    const session = {
+      id: sessionId,
+      title: title || `${connectPayload.host}:${connectPayload.port}`,
+      protocol: connectPayload.protocol || 'ssh',
+      connectPayload: { ...connectPayload },
+      term,
+      fitAddon,
+      pane,
+      status: 'connecting',
+      statusMessage: '正在发起连接...',
+      connectedAt: null,
+      logging: false,
+      resizeObserver: null,
+    };
+
+    term.onData((data) => {
+      api.writeSession(sessionId, data);
+    });
+
+    const ro = new ResizeObserver(() => {
+      if (state.activeSessionId === sessionId) {
+        fitAddon.fit();
+        api.resizeSession(sessionId, term.cols, term.rows);
+        updateStatusBar();
+      }
+    });
+    ro.observe(pane);
+    session.resizeObserver = ro;
+
+    state.sessions.set(sessionId, session);
+    activateSession(sessionId);
+
+    try {
+      await api.connectSession({
+        ...connectPayload,
+        sessionId,
+        cols: term.cols,
+        rows: term.rows,
+        termType: connectPayload.termType || state.settings.termType || 'xterm-256color',
+      });
+    } catch (err) {
+      term.writeln(`\r\n\x1b[31m[错误] ${err.message}\x1b[0m`);
+      session.status = 'disconnected';
+      session.statusMessage = err.message;
+      renderTabs();
+      updateStatusBar();
+    }
+  }
+
+  // 电话簿逻辑
+  async function loadSites() {
+    try {
+      state.sites = await api.listSites();
+      renderSiteList();
+    } catch (err) {
+      if (String(err.message).includes('VAULT_LOCKED')) {
+        showLockOverlay();
+      }
+    }
+  }
+
+  function renderSiteList() {
+    const keyword = ($('site-search').value || '').trim().toLowerCase();
+    const listEl = $('site-list');
+    listEl.innerHTML = '';
+
+    const filtered = state.sites.filter(
+      (s) =>
+        !keyword ||
+        s.name.toLowerCase().includes(keyword) ||
+        s.host.toLowerCase().includes(keyword) ||
+        s.group.toLowerCase().includes(keyword)
+    );
+
+    if (filtered.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'site-item';
+      empty.textContent = '暂无站点记录，请点击右上角“＋ 新增”';
+      listEl.appendChild(empty);
+      return;
+    }
+
+    for (const site of filtered) {
+      const li = document.createElement('li');
+      li.className = `site-item${site.id === state.selectedSiteId ? ' selected' : ''}`;
+      li.innerHTML = `
+        <div class="site-item-title">[${escapeHtml(site.group)}] ${escapeHtml(site.name)}</div>
+        <div class="site-item-sub">${site.protocol.toUpperCase()} · ${escapeHtml(site.username || '匿名')}@${escapeHtml(site.host)}:${site.port}</div>
+      `;
+      li.addEventListener('click', () => fillSiteForm(site));
+      li.addEventListener('dblclick', () => {
+        closeAllModals();
+        createAndConnectSession({ siteId: site.id, protocol: site.protocol }, site.name);
+      });
+      listEl.appendChild(li);
+    }
+  }
+
+  function fillSiteForm(site) {
+    state.selectedSiteId = site ? site.id : null;
+    $('site-id').value = site ? site.id : '';
+    $('site-name').value = site ? site.name : '';
+    $('site-group').value = site ? site.group : '默认分组';
+    $('site-protocol').value = site ? site.protocol : 'ssh';
+    $('site-host').value = site ? site.host : '';
+    $('site-port').value = site ? site.port : 22;
+    $('site-username').value = site ? site.username : 'root';
+    $('site-authtype').value = site ? site.authType : 'password';
+    $('site-password').value = '';
+    $('site-privatekey').value = '';
+    $('site-termtype').value = site ? site.termType : 'xterm-256color';
+    $('site-autologin').value = site ? site.autoLoginScript : '';
+    $('site-password-label').textContent = site && site.hasPassword
+      ? '密码（已加密保存，留空则保留原密码）'
+      : '密码 / 私钥口令';
+
+    toggleSiteFormFields();
+    renderSiteList();
+  }
+
+  function toggleSiteFormFields() {
+    const isTelnet = $('site-protocol').value === 'telnet';
+    const isKey = $('site-authtype').value === 'privateKey';
+    $('site-telnet-warn').classList.toggle('hidden', !isTelnet);
+    $('site-key-row').style.display = isKey && !isTelnet ? 'flex' : 'none';
+  }
+
+  $('site-protocol').addEventListener('change', () => {
+    const proto = $('site-protocol').value;
+    if (!$('site-id').value) {
+      $('site-port').value = proto === 'telnet' ? 23 : 22;
+    }
+    toggleSiteFormFields();
+  });
+  $('site-authtype').addEventListener('change', toggleSiteFormFields);
+  $('site-search').addEventListener('input', renderSiteList);
+  $('btn-add-site').addEventListener('click', () => fillSiteForm(null));
+
+  $('site-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const saved = await api.saveSite({
+      id: $('site-id').value || undefined,
+      name: $('site-name').value,
+      group: $('site-group').value,
+      protocol: $('site-protocol').value,
+      host: $('site-host').value,
+      port: Number($('site-port').value),
+      username: $('site-username').value,
+      authType: $('site-authtype').value,
+      password: $('site-password').value,
+      privateKey: $('site-privatekey').value,
+      termType: $('site-termtype').value,
+      autoLoginScript: $('site-autologin').value,
+    });
+    await loadSites();
+    fillSiteForm(saved);
+  });
+
+  $('btn-delete-site').addEventListener('click', async () => {
+    const id = $('site-id').value;
+    if (!id) return;
+    await api.deleteSite(id);
+    await loadSites();
+    fillSiteForm(null);
+  });
+
+  $('btn-connect-site').addEventListener('click', async () => {
+    const id = $('site-id').value;
+    if (id) {
+      const site = state.sites.find((s) => s.id === id);
+      closeAllModals();
+      createAndConnectSession(
+        { siteId: id, protocol: site ? site.protocol : $('site-protocol').value },
+        site ? site.name : $('site-host').value
+      );
+      return;
+    }
+    // 未保存直接测试连接
+    const host = $('site-host').value.trim();
+    if (!host) return;
+    closeAllModals();
+    createAndConnectSession(
+      {
+        protocol: $('site-protocol').value,
+        host,
+        port: Number($('site-port').value),
+        username: $('site-username').value.trim(),
+        authType: $('site-authtype').value,
+        password: $('site-password').value,
+        privateKey: $('site-privatekey').value,
+        termType: $('site-termtype').value,
+        autoLoginScript: $('site-autologin').value,
+      },
+      $('site-name').value.trim() || host
+    );
+  });
+
+  // 快速连接逻辑
+  $('quick-protocol').addEventListener('change', () => {
+    const isTelnet = $('quick-protocol').value === 'telnet';
+    $('quick-port').value = isTelnet ? 23 : 22;
+    $('quick-telnet-warn').classList.toggle('hidden', !isTelnet);
+  });
+
+  $('quick-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const host = $('quick-host').value.trim();
+    if (!host) return;
+    const protocol = $('quick-protocol').value;
+    const port = Number($('quick-port').value) || (protocol === 'telnet' ? 23 : 22);
+    const username = $('quick-username').value.trim();
+    const password = $('quick-password').value;
+    $('quick-password').value = '';
+    closeAllModals();
+    createAndConnectSession({ protocol, host, port, username, password }, `${host}:${port}`);
+  });
+
+  // 功能键编辑器
+  function openMacrosModal() {
+    const list = $('macros-editor-list');
+    list.innerHTML = '';
+    state.macros.forEach((m, idx) => {
+      const row = document.createElement('div');
+      row.className = 'macro-edit-row';
+      row.innerHTML = `
+        <strong>${m.key}</strong>
+        <input type="text" class="nt-input macro-edit-label" data-idx="${idx}" value="${escapeHtml(m.label)}" placeholder="按钮名" />
+        <input type="text" class="nt-input macro-edit-cmd" data-idx="${idx}" value="${escapeHtml(m.command)}" placeholder="指令如 ls\\r" />
+      `;
+      list.appendChild(row);
+    });
+    showModal('modal-macros');
+  }
+
+  $('macros-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const labels = document.querySelectorAll('.macro-edit-label');
+    const cmds = document.querySelectorAll('.macro-edit-cmd');
+    const updated = state.macros.map((m, idx) => ({
+      key: m.key,
+      label: labels[idx].value.trim() || m.key,
+      command: cmds[idx].value,
+    }));
+    state.macros = await api.saveMacros(updated);
+    renderMacroBar();
+    closeAllModals();
+  });
+
+  // 设置弹窗
+  function openSettingsModal() {
+    $('set-fontfamily').value = state.settings.fontFamily || '';
+    $('set-fontsize').value = state.settings.fontSize || 15;
+    $('set-scrollback').value = state.settings.scrollback || 5000;
+    $('set-termtype').value = state.settings.termType || 'xterm-256color';
+    showModal('modal-settings');
+  }
+
+  $('settings-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    state.settings = await api.saveSettings({
+      fontFamily: $('set-fontfamily').value,
+      fontSize: Number($('set-fontsize').value) || 15,
+      scrollback: Number($('set-scrollback').value) || 5000,
+      termType: $('set-termtype').value,
+    });
+    applyThemeToSessions(state.settings.theme);
+    closeAllModals();
+  });
+
+  $('theme-select').addEventListener('change', async () => {
+    const theme = $('theme-select').value;
+    state.settings = await api.saveSettings({ theme });
+    applyThemeToSessions(theme);
+  });
+
+  $('btn-import-ini').addEventListener('click', async () => {
+    const res = await api.importColorIni();
+    if (!res.canceled && res.themes) {
+      state.themes = res.themes;
+      renderThemeSelect();
+      alert(`成功从 COLOR.INI 导入 ${res.importedCount} 套配色方案！`);
+    }
+  });
+
+  // 主密码与锁屏
+  function showLockOverlay() {
+    $('unlock-error').classList.add('hidden');
+    $('unlock-password').value = '';
+    $('lock-overlay').classList.remove('hidden');
+    setTimeout(() => $('unlock-password').focus(), 30);
+  }
+
+  $('unlock-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await api.unlockVault($('unlock-password').value);
+    if (res.ok) {
+      $('lock-overlay').classList.add('hidden');
+      await loadSites();
+    } else {
+      $('unlock-error').textContent = '主密码错误，请重试';
+      $('unlock-error').classList.remove('hidden');
+    }
+  });
+
+  function openMasterPasswordModal() {
+    $('old-pw-row').style.display = state.hasMasterPassword ? 'flex' : 'none';
+    $('mp-old').value = '';
+    $('mp-new').value = '';
+    $('mp-confirm').value = '';
+    showModal('modal-master-password');
+  }
+
+  $('master-pw-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const np = $('mp-new').value;
+    const cp = $('mp-confirm').value;
+    if (np !== cp) {
+      alert('两次输入的新主密码不一致！');
+      return;
+    }
+    try {
+      await api.setMasterPassword({
+        newPassword: np,
+        currentPassword: $('mp-old').value,
+      });
+      state.hasMasterPassword = true;
+      closeAllModals();
+      alert('主密码设置成功！站点凭据已重新加密保护。');
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  // 工具栏与菜单动作分发
+  async function handleAction(action) {
+    const active = state.sessions.get(state.activeSessionId);
+    switch (action) {
+      case 'open-directory':
+        await loadSites();
+        showModal('modal-directory');
+        break;
+      case 'quick-connect':
+        showModal('modal-quick');
+        setTimeout(() => $('quick-host').focus(), 30);
+        break;
+      case 'reconnect-active':
+        if (active) {
+          const payload = { ...active.connectPayload };
+          const title = active.title;
+          await closeSession(active.id);
+          await createAndConnectSession(payload, title);
+        }
+        break;
+      case 'disconnect-active':
+        if (active) {
+          await api.disconnectSession(active.id);
+        }
+        break;
+      case 'copy':
+        if (active) {
+          const sel = active.term.getSelection();
+          if (sel) await navigator.clipboard.writeText(sel);
+        }
+        break;
+      case 'paste':
+        if (active) {
+          const text = await navigator.clipboard.readText();
+          if (text) api.writeSession(active.id, text);
+        }
+        break;
+      case 'clear-screen':
+        if (active) active.term.clear();
+        break;
+      case 'toggle-log':
+        if (active) {
+          const res = await api.toggleLogging(active.id, !active.logging);
+          active.logging = res.logging;
+          if (res.logging && res.filePath) {
+            active.term.writeln(`\r\n\x1b[36m[StarTerm] 已开启会话日志：${res.filePath}\x1b[0m`);
+          } else {
+            active.term.writeln('\r\n\x1b[36m[StarTerm] 已停止会话日志录制\x1b[0m');
+          }
+          updateStatusBar();
+        }
+        break;
+      case 'import-color-ini':
+        $('btn-import-ini').click();
+        break;
+      case 'open-macros':
+        openMacrosModal();
+        break;
+      case 'open-settings':
+        openSettingsModal();
+        break;
+      case 'open-master-password':
+        openMasterPasswordModal();
+        break;
+      case 'lock-vault':
+        if (!state.hasMasterPassword) {
+          openMasterPasswordModal();
+        } else {
+          await api.lockVault();
+          showLockOverlay();
+        }
+        break;
+      case 'open-help':
+        showModal('modal-help');
+        break;
+      default:
+        break;
+    }
+  }
+
+  $('btn-directory').addEventListener('click', () => handleAction('open-directory'));
+  $('welcome-btn-dir').addEventListener('click', () => handleAction('open-directory'));
+  $('btn-quick-connect').addEventListener('click', () => handleAction('quick-connect'));
+  $('welcome-btn-quick').addEventListener('click', () => handleAction('quick-connect'));
+  $('btn-new-tab').addEventListener('click', () => handleAction('quick-connect'));
+  $('btn-reconnect').addEventListener('click', () => handleAction('reconnect-active'));
+  $('btn-disconnect').addEventListener('click', () => handleAction('disconnect-active'));
+  $('btn-copy').addEventListener('click', () => handleAction('copy'));
+  $('btn-paste').addEventListener('click', () => handleAction('paste'));
+  $('btn-clear').addEventListener('click', () => handleAction('clear-screen'));
+  $('btn-log').addEventListener('click', () => handleAction('toggle-log'));
+  $('btn-macros').addEventListener('click', () => handleAction('open-macros'));
+  $('btn-settings').addEventListener('click', () => handleAction('open-settings'));
+  $('btn-lock').addEventListener('click', () => handleAction('lock-vault'));
+
+  // 键盘快捷键（F1-F12 功能键支持）
+  window.addEventListener('keydown', (e) => {
+    if (!$('lock-overlay').classList.contains('hidden')) return;
+    if (e.key.startsWith('F') && /^F([1-9]|1[0-2])$/.test(e.key)) {
+      const idx = Number(e.key.slice(1)) - 1;
+      if (state.macros[idx] && state.activeSessionId && $('modal-backdrop').classList.contains('hidden')) {
+        e.preventDefault();
+        triggerMacro(state.macros[idx]);
+      }
+    }
+  });
+
+  // 主进程事件监听
+  api.onTerminalData(({ sessionId, data }) => {
+    const session = state.sessions.get(sessionId);
+    if (session) session.term.write(data);
+  });
+
+  api.onTerminalStatus(({ sessionId, status, message }) => {
+    const session = state.sessions.get(sessionId);
+    if (!session) return;
+    session.status = status;
+    session.statusMessage = message;
+    if (status === 'connected' && !session.connectedAt) {
+      session.connectedAt = Date.now();
+    }
+    if (status === 'disconnected') {
+      session.term.writeln(`\r\n\x1b[33m[StarTerm] ${message}\x1b[0m`);
+    }
+    renderTabs();
+    updateStatusBar();
+  });
+
+  api.onTerminalError(({ sessionId, message }) => {
+    const session = state.sessions.get(sessionId);
+    if (session) {
+      session.term.writeln(`\r\n\x1b[31m[错误] ${message}\x1b[0m`);
+    }
+  });
+
+  api.onMenuAction((action) => handleAction(action));
+
+  // 初始化应用
+  async function init() {
+    const vaultStatus = await api.getVaultStatus();
+    state.hasMasterPassword = vaultStatus.hasMasterPassword;
+    state.themes = await api.getThemes();
+    state.settings = await api.getSettings();
+    state.macros = await api.getMacros();
+
+    renderThemeSelect();
+    renderMacroBar();
+
+    if (vaultStatus.isLocked) {
+      showLockOverlay();
+    } else {
+      await loadSites();
+    }
+  }
+
+  init();
+})();
