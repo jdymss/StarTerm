@@ -100,12 +100,15 @@ jobs:
       - name: 创建或更新 GitHub Release 并上传产物
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
-          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            gh release upload "$TAG_NAME" release-assets/* --clobber
+          if gh release view "$TAG_NAME" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" release-assets/* --repo "$REPO" --clobber
           else
             gh release create "$TAG_NAME" release-assets/* \
+              --repo "$REPO" \
+              --target "${{ github.sha }}" \
               --title "StarTerm $TAG_NAME" \
               --notes "StarTerm 跨平台桌面终端自动编译发布包（含 Windows 安装版/便携版、Linux AppImage、macOS DMG 及 SHA256 校验文件）。"
           fi
