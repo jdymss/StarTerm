@@ -1,6 +1,6 @@
 # StarTerm
 
-跨平台桌面终端客户端（致敬经典 NetTerm 5.4），基于 **Electron + xterm.js + Node.js (`ssh2` / 原生 Telnet)** 构建。
+跨平台桌面终端客户端，基于 **Electron + xterm.js + Node.js (`ssh2` / 原生 Telnet)** 构建。
 
 ## 核心特性
 
