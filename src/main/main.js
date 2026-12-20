@@ -197,12 +197,14 @@ function registerIpcHandlers() {
 }
 
 function createWindow() {
+  const iconPath = path.join(__dirname, '../../assets/icon.png');
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 780,
     minWidth: 820,
     minHeight: 560,
     title: 'StarTerm',
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
     backgroundColor: '#d4d0c8',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

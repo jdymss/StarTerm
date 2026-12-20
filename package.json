@@ -32,7 +32,7 @@
   },
   "devDependencies": {
     "electron": "^33.2.0",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.jdymss.starterm",
@@ -42,10 +42,12 @@
     },
     "files": [
       "src/**/*",
+      "assets/**/*",
       "node_modules/**/*",
       "package.json"
     ],
     "win": {
+      "icon": "assets/icon.ico",
       "target": [
         {
           "target": "nsis",
@@ -59,14 +61,18 @@
             "x64"
           ]
         }
-      ],
-      "artifactName": "StarTerm-${version}-win-${arch}-${target}.${ext}"
+      ]
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "StarTerm-${version}-win-${arch}-setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "StarTerm-${version}-win-${arch}-portable.${ext}"
     },
     "linux": {
+      "icon": "assets/icon.png",
       "target": [
         {
           "target": "AppImage",
@@ -79,6 +85,7 @@
       "artifactName": "StarTerm-${version}-linux-${arch}.${ext}"
     },
     "mac": {
+      "icon": "assets/icon.png",
       "target": [
         {
           "target": "dmg",
