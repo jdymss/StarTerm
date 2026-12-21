@@ -7,6 +7,7 @@ const iconv = require('iconv-lite');
 const { Client: SSHClient } = require('ssh2');
 const { PrintCaptureStream, saveCapturedPrintJob } = require('./printCapture');
 const { isCjkDoubleByteEncoding, expandCjkBoxDrawing } = require('./cjkWidth');
+const { AttrStyleTransformer } = require('./attrStyle');
 
 /**
  * 终端会话管理与协议引擎（支持 SSH2 与 Telnet，支持多字符集流式转码）
@@ -169,13 +170,14 @@ function parseTelnetStream(chunk, options = {}) {
 }
 
 class TerminalManager {
-  constructor({ onData, onStatus, onError, onPrintSaved, getPrintSettings, printJobHandler, onDebug, logDir }) {
+  constructor({ onData, onStatus, onError, onPrintSaved, getPrintSettings, getAttrSettings, printJobHandler, onDebug, logDir }) {
     this.sessions = new Map();
     this.onData = onData;
     this.onStatus = onStatus;
     this.onError = onError;
     this.onPrintSaved = onPrintSaved;
     this.getPrintSettings = getPrintSettings || (() => ({ enabled: true }));
+    this.getAttrSettings = getAttrSettings || (() => null);
     this.printJobHandler = printJobHandler || null;
     this.onDebug = onDebug || null;
     this.logDir = logDir;
@@ -216,11 +218,27 @@ class TerminalManager {
 
   _decodeChunk(session, buf) {
     if (!buf || buf.length === 0) return '';
-    const decoded = session.decoder.write(buf);
+    let decoded = session.decoder.write(buf);
     if (isCjkDoubleByteEncoding(session.encoding)) {
-      return expandCjkBoxDrawing(decoded);
+      decoded = expandCjkBoxDrawing(decoded);
     }
-    return decoded;
+    if (!session.attrTransformer) {
+      session.attrTransformer = new AttrStyleTransformer(() => this.getAttrSettings());
+    }
+    return session.attrTransformer.transform(decoded);
+  }
+
+  replayHistory(sessionId) {
+    const session = this.sessions.get(sessionId);
+    if (!session || !session.rawHistory || session.rawHistory.length === 0) return '';
+    const freshDecoder = iconv.getDecoder(session.encoding);
+    let rawText = freshDecoder.write(Buffer.concat(session.rawHistory));
+    if (isCjkDoubleByteEncoding(session.encoding)) {
+      rawText = expandCjkBoxDrawing(rawText);
+    }
+    session.decoder = freshDecoder;
+    session.attrTransformer = new AttrStyleTransformer(() => this.getAttrSettings());
+    return session.attrTransformer.transform(rawText);
   }
 
   _encodeInput(session, text) {
@@ -241,10 +259,7 @@ class TerminalManager {
     }
     let replayedText = '';
     if (session.rawHistory && session.rawHistory.length > 0) {
-      const freshDecoder = iconv.getDecoder(session.encoding);
-      const rawText = freshDecoder.write(Buffer.concat(session.rawHistory));
-      replayedText = isCjkDoubleByteEncoding(session.encoding) ? expandCjkBoxDrawing(rawText) : rawText;
-      session.decoder = freshDecoder;
+      replayedText = this.replayHistory(sessionId);
     }
     return { encoding: session.encoding, replayedText };
   }

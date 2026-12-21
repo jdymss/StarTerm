@@ -28,6 +28,7 @@ const {
   sendLprPrint,
   dispatchPrintJob,
 } = require('../src/main/printerService');
+const { AttrStyleTransformer, DEFAULT_ATTR_STYLES, comboKeyFromFlags } = require('../src/main/attrStyle');
 
 test('COLOR.INI 解析器应正确转换 RGB 与 NetTerm 经典配色', () => {
   assert.equal(rgbToHex('0,128,255'), '#0080ff');
@@ -583,4 +584,36 @@ test('dispatchPrintJob 在本地文本模式下应正确解码并调用系统打
   assert.equal(captured.text, '本地印表機測試');
   assert.equal(captured.orientation, 'landscape');
   assert.equal(captured.silent, true);
+});
+
+test('AttrStyleTransformer 应支持自定义 R/H/U 颜色映射及 3 个 TCP-Pro 兼容开关', () => {
+  assert.equal(comboKeyFromFlags(true, true, true), 'hru');
+  assert.equal(comboKeyFromFlags(false, true, false), 'r');
+
+  const transformer = new AttrStyleTransformer({
+    ...DEFAULT_ATTR_STYLES,
+    enabled: true,
+    ignoreDim: true,
+    resetToDefaults: true,
+    ignoreGridColors: true,
+    combos: {
+      ...DEFAULT_ATTR_STYLES.combos,
+      r: { useDefault: false, fg: '#008080', bg: '#00ff00' },
+    },
+  });
+
+  // Esc[2m 应被忽略，Esc[39m 应被忽略，Esc[7m 应注入 27 + 24-bit 前/背景色
+  const out = transformer.transform('\x1b[2m隐藏\x1b[39m\x1b[7m  1\x1b[0m');
+  assert.ok(!out.includes('[2m'));
+  assert.ok(!out.includes('[39m\x1b'));
+  assert.ok(out.includes('27;38;2;0;128;128;48;2;0;255;0m'));
+  // Esc[0m 且 resetToDefaults=true 应附带 39;49
+  assert.ok(out.includes('\x1b[0;39;49m'));
+
+  // 跨分片转义序列应无缝拼接
+  const t2 = new AttrStyleTransformer({ ...DEFAULT_ATTR_STYLES, enabled: true });
+  const p1 = t2.transform('ABC\x1b[');
+  const p2 = t2.transform('7m  2');
+  assert.equal(p1, 'ABC');
+  assert.ok(p2.includes('38;2;0;128;128;48;2;0;255;0m  2'));
 });

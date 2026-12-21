@@ -988,6 +988,208 @@
     updateFontColorPreview();
   });
 
+  // 《属性展现方式》弹窗（参考 TCP-Pro）
+  const ATTR_COLOR_OPTIONS = [
+    { label: '00 黑色', hex: '#000000' },
+    { label: '01 暗红', hex: '#800000' },
+    { label: '02 绿色', hex: '#008000' },
+    { label: '03 暗黄', hex: '#808000' },
+    { label: '04 深蓝', hex: '#000080' },
+    { label: '05 暗紫', hex: '#800080' },
+    { label: '06 青色', hex: '#008080' },
+    { label: '07 浅灰', hex: '#c0c0c0' },
+    { label: '30 亮黑(灰)', hex: '#808080' },
+    { label: '31 亮红', hex: '#ff0000' },
+    { label: '32 亮绿', hex: '#00ff00' },
+    { label: '33 亮黄', hex: '#ffff00' },
+    { label: '34 亮蓝', hex: '#0000ff' },
+    { label: '35 亮紫', hex: '#ff00ff' },
+    { label: '36 亮青', hex: '#00ffff' },
+    { label: '37 纯白', hex: '#ffffff' },
+  ];
+
+  const ATTR_COMBO_META = [
+    { key: 'normal', label: '无属性', underline: false, bold: false, reverse: false, fixedUseDefault: true },
+    { key: 'u', label: 'U', underline: true, bold: false, reverse: false },
+    { key: 'r', label: 'R', underline: false, bold: false, reverse: true },
+    { key: 'ru', label: 'R+U', underline: true, bold: false, reverse: true },
+    { key: 'h', label: 'H', underline: false, bold: true, reverse: false },
+    { key: 'hu', label: 'H+U', underline: true, bold: true, reverse: false },
+    { key: 'hr', label: 'H+R', underline: false, bold: true, reverse: true },
+    { key: 'hru', label: 'H+R+U', underline: true, bold: true, reverse: true },
+  ];
+
+  const DEFAULT_ATTR_CONFIG = {
+    enabled: false,
+    ignoreDim: false,
+    resetToDefaults: false,
+    ignoreGridColors: false,
+    combos: {
+      normal: { useDefault: true, fg: '#00ff00', bg: '#008080' },
+      u: { useDefault: true, fg: '#00ff00', bg: '#008080' },
+      r: { useDefault: false, fg: '#008080', bg: '#00ff00' },
+      ru: { useDefault: false, fg: '#008080', bg: '#00ff00' },
+      h: { useDefault: false, fg: '#008000', bg: '#008080' },
+      hu: { useDefault: false, fg: '#008000', bg: '#008080' },
+      hr: { useDefault: false, fg: '#008080', bg: '#008000' },
+      hru: { useDefault: false, fg: '#008080', bg: '#008000' },
+    },
+  };
+
+  function buildAttrColorSelect(cls, key, selectedHex) {
+    const sel = document.createElement('select');
+    sel.className = `nt-select ${cls}`;
+    sel.dataset.attrKey = key;
+    ATTR_COLOR_OPTIONS.forEach((opt) => {
+      const o = document.createElement('option');
+      o.value = opt.hex;
+      o.textContent = opt.label;
+      sel.appendChild(o);
+    });
+    const norm = String(selectedHex || '').toLowerCase();
+    if (ATTR_COLOR_OPTIONS.some((o) => o.hex === norm)) {
+      sel.value = norm;
+    }
+    return sel;
+  }
+
+  function updateAttrRowSample(row, meta) {
+    const fg = row.querySelector('.attr-fg-picker').value;
+    const bg = row.querySelector('.attr-bg-picker').value;
+    const sample = row.querySelector('.attr-sample-box');
+    sample.style.color = fg;
+    sample.style.backgroundColor = bg;
+    sample.style.textDecoration = meta.underline ? 'underline' : 'none';
+    sample.style.fontWeight = meta.bold ? 'bold' : 'normal';
+  }
+
+  function renderAttrStyleRows(cfg) {
+    const container = $('attr-rows-container');
+    container.innerHTML = '';
+    $('attr-enabled').checked = Boolean(cfg.enabled);
+    $('attr-ignore-dim').checked = Boolean(cfg.ignoreDim);
+    $('attr-reset-defaults').checked = Boolean(cfg.resetToDefaults);
+    $('attr-ignore-grid').checked = Boolean(cfg.ignoreGridColors);
+
+    ATTR_COMBO_META.forEach((meta) => {
+      const c = (cfg.combos && cfg.combos[meta.key]) || DEFAULT_ATTR_CONFIG.combos[meta.key];
+      const row = document.createElement('div');
+      row.className = 'attr-row';
+      row.dataset.attrKey = meta.key;
+
+      const labelEl = document.createElement('span');
+      labelEl.className = 'attr-row-label';
+      labelEl.textContent = meta.label;
+      row.appendChild(labelEl);
+
+      const useWrap = document.createElement('label');
+      useWrap.className = 'checkbox-label';
+      if (meta.fixedUseDefault) {
+        useWrap.innerHTML = '<span style="color:#666;">默认</span>';
+      } else {
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.className = 'attr-use-default';
+        chk.checked = Boolean(c.useDefault);
+        useWrap.appendChild(chk);
+        const txt = document.createElement('span');
+        txt.textContent = '一般用法';
+        useWrap.appendChild(txt);
+      }
+      row.appendChild(useWrap);
+
+      const fgWrap = document.createElement('div');
+      fgWrap.className = 'attr-color-select-wrap';
+      const fgSel = buildAttrColorSelect('attr-fg-select', meta.key, c.fg);
+      const fgPick = document.createElement('input');
+      fgPick.type = 'color';
+      fgPick.className = 'attr-color-swatch attr-fg-picker';
+      fgPick.value = c.fg || '#00ff00';
+      fgWrap.appendChild(fgSel);
+      fgWrap.appendChild(fgPick);
+      row.appendChild(fgWrap);
+
+      const bgWrap = document.createElement('div');
+      bgWrap.className = 'attr-color-select-wrap';
+      const bgSel = buildAttrColorSelect('attr-bg-select', meta.key, c.bg);
+      const bgPick = document.createElement('input');
+      bgPick.type = 'color';
+      bgPick.className = 'attr-color-swatch attr-bg-picker';
+      bgPick.value = c.bg || '#008080';
+      bgWrap.appendChild(bgSel);
+      bgWrap.appendChild(bgPick);
+      row.appendChild(bgWrap);
+
+      const sample = document.createElement('div');
+      sample.className = 'attr-sample-box';
+      sample.textContent = '范例 Sample';
+      row.appendChild(sample);
+
+      fgSel.addEventListener('change', () => {
+        fgPick.value = fgSel.value;
+        updateAttrRowSample(row, meta);
+      });
+      fgPick.addEventListener('input', () => {
+        updateAttrRowSample(row, meta);
+      });
+      bgSel.addEventListener('change', () => {
+        bgPick.value = bgSel.value;
+        updateAttrRowSample(row, meta);
+      });
+      bgPick.addEventListener('input', () => {
+        updateAttrRowSample(row, meta);
+      });
+
+      updateAttrRowSample(row, meta);
+      container.appendChild(row);
+    });
+  }
+
+  function collectAttrStylesFromForm() {
+    const combos = {};
+    document.querySelectorAll('#attr-rows-container .attr-row').forEach((row) => {
+      const key = row.dataset.attrKey;
+      const chk = row.querySelector('.attr-use-default');
+      combos[key] = {
+        useDefault: chk ? chk.checked : true,
+        fg: row.querySelector('.attr-fg-picker').value,
+        bg: row.querySelector('.attr-bg-picker').value,
+      };
+    });
+    return {
+      enabled: $('attr-enabled').checked,
+      ignoreDim: $('attr-ignore-dim').checked,
+      resetToDefaults: $('attr-reset-defaults').checked,
+      ignoreGridColors: $('attr-ignore-grid').checked,
+      combos,
+    };
+  }
+
+  $('btn-open-attr-styles').addEventListener('click', () => {
+    renderAttrStyleRows(state.settings.attrStyles || DEFAULT_ATTR_CONFIG);
+    showModal('modal-attr-styles');
+  });
+
+  $('btn-attr-reset-default').addEventListener('click', () => {
+    renderAttrStyleRows(DEFAULT_ATTR_CONFIG);
+  });
+
+  $('attr-styles-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    state.settings = await api.saveSettings({
+      attrStyles: collectAttrStylesFromForm(),
+    });
+    // 实时重绘所有当前已连接的会话，无需重连
+    for (const session of state.sessions.values()) {
+      const res = await api.replaySessionHistory(session.id);
+      if (res && res.ok && res.replayedText) {
+        session.term.reset();
+        session.term.write(res.replayedText);
+      }
+    }
+    closeAllModals();
+  });
+
   async function applySettingsPatch(patch) {
     state.settings = await api.saveSettings(patch);
     renderFnStrip();

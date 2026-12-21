@@ -591,6 +591,72 @@ body {
   flex-shrink: 0;
 }
 
+.attr-table-header,
+.attr-row {
+  display: grid;
+  grid-template-columns: 70px 88px 1fr 1fr 118px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.attr-table-header {
+  font-weight: 600;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #cbd5e1;
+  margin-bottom: 6px;
+}
+
+.attr-rows-container {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.attr-row-label {
+  font-family: Consolas, monospace;
+  font-weight: 600;
+}
+
+.attr-sample-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  border: 1px solid #94a3b8;
+  font-family: Consolas, "NSimSun", "MingLiU", monospace;
+  font-size: 12px;
+  white-space: nowrap;
+  padding: 0 6px;
+}
+
+.attr-color-select-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.attr-color-select-wrap .nt-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.attr-color-swatch {
+  width: 24px;
+  height: 22px;
+  padding: 1px;
+  border: 1px solid #888;
+  background: #fff;
+  cursor: pointer;
+}
+
+.attr-flags {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
 .debug-panel {
   display: flex;
   flex-direction: column;

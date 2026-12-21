@@ -468,8 +468,59 @@
             <button type="button" id="btn-settings-apply" class="nt-btn">套用</button>
             <div style="height:8px;"></div>
             <button type="button" id="btn-reset-custom-colors" class="nt-btn" title="恢复主题默认前背景色">重置颜色</button>
+            <button type="button" id="btn-open-attr-styles" class="nt-btn" title="设置文字属性组合（U / R / H）与 ANSI 兼容开关">改变属性展现方式(A)...</button>
             <button type="button" id="btn-import-ini" class="nt-btn">导入 COLOR.INI</button>
           </div>
+        </div>
+      </form>
+    </div>
+
+    <!-- 属性展现方式弹窗（参考 TCP-Pro） -->
+    <div id="modal-attr-styles" class="nt-dialog hidden" style="width: 650px;">
+      <div class="dialog-titlebar">
+        <span>属性展现方式</span>
+        <button class="dialog-close" data-close="modal-attr-styles">✕</button>
+      </div>
+      <form id="attr-styles-form" class="dialog-body">
+        <div class="form-row" style="margin-bottom:8px;">
+          <label class="checkbox-label">
+            <input id="attr-enabled" type="checkbox" />
+            <span>启用自定义文字属性颜色映射（取消“一般用法”的行将使用下方自定义前/背景色）</span>
+          </label>
+        </div>
+
+        <fieldset class="nt-fieldset" style="margin-bottom:10px;">
+          <legend>文字属性组合及展现方式</legend>
+          <div class="attr-table-header">
+            <span>属性组合：</span>
+            <span>属性用法：</span>
+            <span>前景颜色：</span>
+            <span>背景颜色：</span>
+            <span>范例：</span>
+          </div>
+          <div id="attr-rows-container" class="attr-rows-container"></div>
+        </fieldset>
+
+        <div class="attr-flags">
+          <label class="checkbox-label">
+            <input id="attr-ignore-dim" type="checkbox" />
+            <span>属性命令 Esc [ 2 m 通常当作“隐藏 (Hidden)”，勾选以忽略此命令不解释。</span>
+          </label>
+          <label class="checkbox-label">
+            <input id="attr-reset-defaults" type="checkbox" />
+            <span>清除属性命令 Esc [ 0 m 如需兼作还原前景及背景颜色为预设值，请勾选本项。</span>
+          </label>
+          <label class="checkbox-label">
+            <input id="attr-ignore-grid" type="checkbox" />
+            <span>画边框 (Grid Line) 的属性命令 Esc [ x m（其中 x 为 38、39、48 或 49）忽略不处理。</span>
+          </label>
+        </div>
+
+        <div class="form-actions" style="margin-top:12px;">
+          <button type="button" id="btn-attr-reset-default" class="nt-btn">属性展现方式预设值(D)</button>
+          <div class="spacer"></div>
+          <button type="submit" class="nt-primary-btn">确定</button>
+          <button type="button" class="nt-btn" data-close="modal-attr-styles">取消</button>
         </div>
       </form>
     </div>

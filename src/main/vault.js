@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { DEFAULT_ATTR_STYLES, mergeAttrStyles } = require('./attrStyle');
 
 /**
  * 本地安全保险箱（Vault）
@@ -107,6 +108,7 @@ const DEFAULT_SETTINGS = {
     lprQueue: 'lp',
     appendFormFeed: true,
   },
+  attrStyles: DEFAULT_ATTR_STYLES,
 };
 
 class VaultManager {
@@ -163,6 +165,7 @@ class VaultManager {
         ...DEFAULT_SETTINGS.printToFile,
         ...(loadedSettings.printToFile || {}),
       },
+      attrStyles: mergeAttrStyles(loadedSettings.attrStyles),
     };
   }
 
@@ -453,6 +456,9 @@ class VaultManager {
       printToFile: partial.printToFile
         ? { ...this.state.settings.printToFile, ...partial.printToFile }
         : this.state.settings.printToFile,
+      attrStyles: partial.attrStyles
+        ? mergeAttrStyles(partial.attrStyles)
+        : mergeAttrStyles(this.state.settings.attrStyles),
     };
     this._saveRaw();
     return this.state.settings;

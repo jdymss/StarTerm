@@ -467,6 +467,11 @@ function registerIpcHandlers() {
     return { ok: true, encoding: res.encoding, replayedText: res.replayedText };
   });
 
+  ipcMain.handle('terminal:replay-history', (_, sessionId) => {
+    const replayedText = terminalManager.replayHistory(sessionId);
+    return { ok: true, replayedText };
+  });
+
   ipcMain.handle('terminal:toggle-log', (_, { sessionId, enable }) => {
     return terminalManager.toggleLogging(sessionId, enable);
   });
@@ -557,6 +562,7 @@ if (!gotSingleInstanceLock) {
     terminalManager = new TerminalManager({
       logDir,
       getPrintSettings: () => vault.getSettings().printToFile,
+      getAttrSettings: () => vault.getSettings().attrStyles,
       onDebug: (level, scope, message, meta) => debugLogger.log(level, scope, message, meta),
       printJobHandler: (rawBuffer, sessionEncoding, printCfg) =>
         dispatchPrintJob(rawBuffer, sessionEncoding, printCfg, {
