@@ -1,3 +1,10 @@
+/* 针对 BIG5/GBK 东亚双倍宽制表符，强制匹配等宽中文字体全角框线字符 */
+@font-face {
+  font-family: "StarTerm-CJK-Box";
+  src: local("MingLiU"), local("NSimSun"), local("DFKai-SB"), local("SimSun"), local("WenQuanYi Zen Hei Mono");
+  unicode-range: U+2500-257F;
+}
+
 :root {
   --win-bg: #d4d0c8;
   --win-panel: #ece9d8;
@@ -545,6 +552,15 @@ body {
   background: #fef3c7;
   border: 1px solid #f59e0b;
   color: #92400e;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.success-banner {
+  padding: 6px 8px;
+  background: #dcfce7;
+  border: 1px solid #16a34a;
+  color: #166534;
   font-size: 12px;
   margin-bottom: 6px;
 }

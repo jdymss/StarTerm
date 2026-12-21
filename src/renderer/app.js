@@ -150,11 +150,62 @@
   const measureCanvas = document.createElement('canvas');
   const measureCtx = measureCanvas.getContext('2d');
 
+  function registerCjkWideUnicode(term) {
+    const cjk = window.StarTermCjkWidth;
+    if (!cjk || !term.unicode) return;
+    const baseProvider = term._core?.unicodeService?._providers?.['6'];
+    const fallbackWcwidth = (cp) => {
+      if (cp < 32 || (cp >= 0x7f && cp < 0xa0)) return 0;
+      if (cp < 127) return 1;
+      if (
+        (cp >= 0x1100 && cp <= 0x115f) ||
+        (cp >= 0x2e80 && cp <= 0xa4cf && cp !== 0x303f) ||
+        (cp >= 0xac00 && cp <= 0xd7a3) ||
+        (cp >= 0xf900 && cp <= 0xfaff) ||
+        (cp >= 0xfe10 && cp <= 0xfe19) ||
+        (cp >= 0xfe30 && cp <= 0xfe6f) ||
+        (cp >= 0xff00 && cp <= 0xff60) ||
+        (cp >= 0xffe0 && cp <= 0xffe6) ||
+        (cp >= 0x20000 && cp <= 0x3fffd)
+      ) {
+        return 2;
+      }
+      return 1;
+    };
+    const baseWcwidth = (cp) => (baseProvider ? baseProvider.wcwidth(cp) : fallbackWcwidth(cp));
+    term.unicode.register({
+      version: 'cjk-wide',
+      wcwidth(cp) {
+        if (cjk.isEastAsianAmbiguousWide(cp)) return 2;
+        return baseWcwidth(cp);
+      },
+      charProperties(cp, preceding) {
+        if (cjk.isEastAsianAmbiguousWide(cp)) {
+          return 4;
+        }
+        if (baseProvider) {
+          return baseProvider.charProperties(cp, preceding);
+        }
+        return fallbackWcwidth(cp) << 1;
+      },
+    });
+  }
+
+  function syncSessionUnicodeMode(session) {
+    const cjk = window.StarTermCjkWidth;
+    if (!cjk || !session?.term?.unicode) return;
+    const isWide = cjk.isCjkDoubleByteEncoding(session.encoding);
+    session.term.unicode.activeVersion = isWide ? 'cjk-wide' : '6';
+  }
+
   function fitSessionToWindow(session) {
     if (!session || !session.pane || session.pane.clientWidth < 40) return;
 
+    syncSessionUnicodeMode(session);
     const mode = session.resizeMode || 'fit';
-    const fontFamily = state.settings.fontFamily || 'Consolas, "NSimSun", monospace';
+    const baseFont = state.settings.fontFamily || 'Consolas, "NSimSun", monospace';
+    const isWide = window.StarTermCjkWidth?.isCjkDoubleByteEncoding(session.encoding);
+    const fontFamily = isWide ? `"StarTerm-CJK-Box", ${baseFont}` : baseFont;
     session.term.options.fontFamily = fontFamily;
 
     if (mode === 'fixed80x24' || mode === 'fixed80x25') {
@@ -368,6 +419,7 @@
       scrollback: Number(state.settings.scrollback) || 5000,
       theme,
     });
+    registerCjkWideUnicode(term);
     const fitAddon = new window.FitAddon.FitAddon();
     term.loadAddon(fitAddon);
     term.open(pane);
@@ -455,6 +507,7 @@
     session.resizeObserver = ro;
 
     state.sessions.set(sessionId, session);
+    syncSessionUnicodeMode(session);
     activateSession(sessionId);
 
     const initCols = resizeMode === 'fit' ? term.cols : 80;
@@ -498,6 +551,8 @@
       if (res.ok) {
         session.encoding = res.encoding;
         session.connectPayload.encoding = res.encoding;
+        syncSessionUnicodeMode(session);
+        fitSessionToWindow(session);
         if (res.replayedText) {
           session.term.reset();
           session.term.write(res.replayedText);
@@ -580,12 +635,54 @@
     $('site-termtype').value = site ? site.termType : 'xterm-256color';
     $('site-encoding').value = site ? (site.encoding || 'utf8') : 'utf8';
     $('site-autologin').value = site ? site.autoLoginScript : '';
+    $('site-autologin-enabled').checked = site ? site.autoLogin !== false : true;
+    $('site-save-feedback').classList.add('hidden');
     $('site-password-label').textContent = site && site.hasPassword
       ? '密码（已加密保存，留空则保留原密码）'
       : '密码 / 私钥口令';
 
     toggleSiteFormFields();
     renderSiteList();
+  }
+
+  function showSiteSaveFeedback(msg, isErr = false) {
+    const el = $('site-save-feedback');
+    el.textContent = msg;
+    el.className = isErr ? 'warn-banner' : 'success-banner';
+    el.classList.remove('hidden');
+  }
+
+  async function saveSiteFromForm() {
+    const host = $('site-host').value.trim();
+    if (!host) {
+      showSiteSaveFeedback('请先填写主机地址 / IP', true);
+      return null;
+    }
+    try {
+      const saved = await api.saveSite({
+        id: $('site-id').value || undefined,
+        name: $('site-name').value.trim() || `${host}:${Number($('site-port').value) || 22}`,
+        group: $('site-group').value.trim() || '默认分组',
+        protocol: $('site-protocol').value,
+        host,
+        port: Number($('site-port').value) || ($('site-protocol').value === 'telnet' ? 23 : 22),
+        username: $('site-username').value.trim(),
+        authType: $('site-authtype').value,
+        password: $('site-password').value,
+        privateKey: $('site-privatekey').value,
+        termType: $('site-termtype').value,
+        encoding: $('site-encoding').value,
+        autoLogin: $('site-autologin-enabled').checked,
+        autoLoginScript: $('site-autologin').value,
+      });
+      await loadSites();
+      fillSiteForm(saved);
+      showSiteSaveFeedback(`✅ 站点「${saved.name}」配置已加密保存`);
+      return saved;
+    } catch (err) {
+      showSiteSaveFeedback(`保存失败：${err.message}`, true);
+      return null;
+    }
   }
 
   function toggleSiteFormFields() {
@@ -614,23 +711,7 @@
 
   $('site-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const saved = await api.saveSite({
-      id: $('site-id').value || undefined,
-      name: $('site-name').value,
-      group: $('site-group').value,
-      protocol: $('site-protocol').value,
-      host: $('site-host').value,
-      port: Number($('site-port').value),
-      username: $('site-username').value,
-      authType: $('site-authtype').value,
-      password: $('site-password').value,
-      privateKey: $('site-privatekey').value,
-      termType: $('site-termtype').value,
-      encoding: $('site-encoding').value,
-      autoLoginScript: $('site-autologin').value,
-    });
-    await loadSites();
-    fillSiteForm(saved);
+    await saveSiteFromForm();
   });
 
   $('btn-delete-site').addEventListener('click', async () => {
@@ -642,37 +723,16 @@
   });
 
   $('btn-connect-site').addEventListener('click', async () => {
-    const id = $('site-id').value;
-    if (id) {
-      const site = state.sites.find((s) => s.id === id);
-      closeAllModals();
-      createAndConnectSession(
-        {
-          siteId: id,
-          protocol: site ? site.protocol : $('site-protocol').value,
-          encoding: site ? (site.encoding || 'utf8') : $('site-encoding').value,
-        },
-        site ? site.name : $('site-host').value
-      );
-      return;
-    }
-    const host = $('site-host').value.trim();
-    if (!host) return;
+    const saved = await saveSiteFromForm();
+    if (!saved) return;
     closeAllModals();
     createAndConnectSession(
       {
-        protocol: $('site-protocol').value,
-        host,
-        port: Number($('site-port').value),
-        username: $('site-username').value.trim(),
-        authType: $('site-authtype').value,
-        password: $('site-password').value,
-        privateKey: $('site-privatekey').value,
-        termType: $('site-termtype').value,
-        encoding: $('site-encoding').value,
-        autoLoginScript: $('site-autologin').value,
+        siteId: saved.id,
+        protocol: saved.protocol,
+        encoding: saved.encoding || 'utf8',
       },
-      $('site-name').value.trim() || host
+      saved.name
     );
   });
 

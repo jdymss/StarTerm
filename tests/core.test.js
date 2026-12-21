@@ -18,6 +18,7 @@ const {
   TELNET,
 } = require('../src/main/terminalManager');
 const { PrintCaptureStream, saveCapturedPrintJob } = require('../src/main/printCapture');
+const { isEastAsianAmbiguousWide, isCjkDoubleByteEncoding } = require('../src/main/cjkWidth');
 
 test('COLOR.INI 解析器应正确转换 RGB 与 NetTerm 经典配色', () => {
   assert.equal(rgbToHex('0,128,255'), '#0080ff');
@@ -59,6 +60,7 @@ test('VaultManager 应加密存储站点凭据、支持编码字段与主密码�
 
     assert.equal(saved.encoding, 'big5');
     assert.equal(saved.termType, 'vt200');
+    assert.equal(saved.autoLogin, true);
     assert.equal(vault.getMacros().length, 24);
 
     // 落盘文件不得出现明文密码
@@ -377,6 +379,74 @@ test('TerminalManager setEncoding 应支持从乱码 UTF-8 即时重解码回 BI
     const replay = mgr.setEncoding('replay-test', 'big5');
     assert.equal(replay.encoding, 'big5');
     assert.equal(replay.replayedText, loginBanner);
+    mgr.disconnectAll();
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('cjkWidth 应正确识别 BIG5/GBK 双字节制表符与模糊宽度字符', () => {
+  assert.equal(isCjkDoubleByteEncoding('big5'), true);
+  assert.equal(isCjkDoubleByteEncoding('GBK'), true);
+  assert.equal(isCjkDoubleByteEncoding('utf8'), false);
+  assert.equal(isEastAsianAmbiguousWide(0x2500), true); // ─
+  assert.equal(isEastAsianAmbiguousWide(0x2502), true); // │
+  assert.equal(isEastAsianAmbiguousWide(0x250c), true); // ┌
+  assert.equal(isEastAsianAmbiguousWide(0x2191), true); // ↑
+  assert.equal(isEastAsianAmbiguousWide(0x0041), false); // A
+});
+
+test('Telnet 状态机应在收到 login: 与 Password: 时自动填入账号密码并执行后续脚本', async () => {
+  const clientInputs = [];
+  let stage = 0;
+
+  const server = net.createServer((socket) => {
+    socket.write(iconv.encode('歡迎使用系統\r\n', 'big5'));
+    setTimeout(() => {
+      socket.write(Buffer.from('fiiap01 login: ', 'ascii'));
+    }, 50);
+
+    socket.on('data', (chunk) => {
+      const { output } = parseTelnetStream(chunk);
+      if (output.length === 0) return;
+      const text = output.toString('ascii');
+      clientInputs.push(text);
+      if (stage === 0 && text.includes('liping')) {
+        stage = 1;
+        socket.write(Buffer.from('Password: ', 'ascii'));
+      } else if (stage === 1 && text.includes('Pass#2026')) {
+        stage = 2;
+        socket.write(Buffer.from('\r\nWELCOME_TO_ERP\r\n', 'ascii'));
+      }
+    });
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+
+  try {
+    const mgr = new TerminalManager({
+      onData: () => {},
+      onStatus: () => {},
+      onError: (_, msg) => assert.fail(`Unexpected error: ${msg}`),
+    });
+
+    mgr.connect('autologin-test', {
+      protocol: 'telnet',
+      host: '127.0.0.1',
+      port,
+      encoding: 'big5',
+      username: 'liping',
+      password: 'Pass#2026',
+      autoLogin: true,
+      autoLoginScript: 'ctbsmenu\\r',
+    });
+
+    await new Promise((r) => setTimeout(r, 1200));
+    const fullSent = clientInputs.join('');
+    assert.ok(fullSent.includes('liping\r'));
+    assert.ok(fullSent.includes('Pass#2026\r'));
+    assert.ok(fullSent.includes('ctbsmenu\r'));
     mgr.disconnectAll();
   } finally {
     await new Promise((resolve) => server.close(resolve));

@@ -208,6 +208,7 @@ function registerIpcHandlers() {
         privateKey: site.privateKey,
         termType: site.termType || payload.termType,
         encoding: site.encoding || payload.encoding,
+        autoLogin: site.autoLogin !== false,
         autoLoginScript: site.autoLoginScript,
       };
     }

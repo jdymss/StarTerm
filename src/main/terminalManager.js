@@ -250,6 +250,7 @@ class TerminalManager {
         if (text) {
           this._writeLog(s, text);
           this.onData(sessionId, text);
+          this._handleTelnetAutoLogin(s, text);
         }
       },
       onPrintComplete: (rawBuffer) => {
@@ -372,8 +373,71 @@ class TerminalManager {
     conn.connect(connectOpts);
   }
 
+  _handleTelnetAutoLogin(session, chunkText) {
+    const al = session.autoLoginState;
+    if (!al || al.stage === 'done' || session.closed) return;
+    if (Date.now() > al.expiresAt) {
+      al.stage = 'done';
+      return;
+    }
+
+    // 剥离 ANSI 转义序列以便准确识别 login: / Password: 提示
+    const plain = String(chunkText).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+    al.tail = (al.tail + plain).slice(-300);
+
+    if (al.stage === 'wait-user') {
+      if (/(?:login|username|user\s*name|user|帳號|賬號|用戶名)\s*[:：]\s*$/i.test(al.tail)) {
+        al.tail = '';
+        if (al.username) {
+          al.stage = al.password ? 'wait-pass' : 'wait-script';
+          setTimeout(() => {
+            if (!session.closed && session.socket && !session.socket.destroyed) {
+              session.socket.write(this._encodeInput(session, `${al.username}\r`));
+            }
+          }, 80);
+          if (!al.password && al.script) {
+            this._scheduleAutoLoginScript(session);
+          } else if (!al.password) {
+            al.stage = 'done';
+          }
+          return;
+        }
+        al.stage = al.password ? 'wait-pass' : 'done';
+      }
+    }
+
+    if (al.stage === 'wait-pass') {
+      if (/(?:password|pass\s*word|passwd|密碼)\s*[:：]\s*$/i.test(al.tail)) {
+        al.tail = '';
+        al.stage = al.script ? 'wait-script' : 'done';
+        setTimeout(() => {
+          if (!session.closed && session.socket && !session.socket.destroyed) {
+            session.socket.write(this._encodeInput(session, `${al.password}\r`));
+            if (al.script) {
+              this._scheduleAutoLoginScript(session);
+            }
+          }
+        }, 80);
+      }
+    }
+  }
+
+  _scheduleAutoLoginScript(session) {
+    const al = session.autoLoginState;
+    if (!al || !al.script || al.scriptScheduled) return;
+    al.scriptScheduled = true;
+    setTimeout(() => {
+      al.stage = 'done';
+      if (!session.closed && session.socket && !session.socket.destroyed) {
+        session.socket.write(this._encodeInput(session, expandMacroCommand(al.script)));
+      }
+    }, 800);
+  }
+
   _connectTelnet(sessionId, cfg) {
     const socket = new net.Socket();
+    const enableAutoLogin = cfg.autoLogin !== false && Boolean(cfg.username || cfg.password || cfg.autoLoginScript);
+    const initialStage = cfg.username ? 'wait-user' : cfg.password ? 'wait-pass' : cfg.autoLoginScript ? 'wait-script' : 'done';
     const session = {
       id: sessionId,
       protocol: 'telnet',
@@ -387,6 +451,17 @@ class TerminalManager {
       rawHistory: [],
       rawHistoryBytes: 0,
       printStream: null,
+      autoLoginState: enableAutoLogin
+        ? {
+            stage: initialStage,
+            username: cfg.username || '',
+            password: cfg.password || '',
+            script: cfg.autoLoginScript || '',
+            tail: '',
+            scriptScheduled: false,
+            expiresAt: Date.now() + 30000,
+          }
+        : null,
       socket,
       logStream: null,
       closed: false,
@@ -404,13 +479,8 @@ class TerminalManager {
         'connected',
         `已连接 Telnet (${cfg.host}:${session.port} · ${session.encoding.toUpperCase()} · 明文协议)`
       );
-      if (cfg.autoLoginScript) {
-        const scriptData = expandMacroCommand(cfg.autoLoginScript);
-        setTimeout(() => {
-          if (!session.closed) {
-            socket.write(this._encodeInput(session, scriptData));
-          }
-        }, 400);
+      if (session.autoLoginState && session.autoLoginState.stage === 'wait-script') {
+        this._scheduleAutoLoginScript(session);
       }
     });
 
@@ -431,6 +501,7 @@ class TerminalManager {
           if (text) {
             this._writeLog(session, text);
             this.onData(sessionId, text);
+            this._handleTelnetAutoLogin(session, text);
           }
         } else {
           session.printStream.push(output);
