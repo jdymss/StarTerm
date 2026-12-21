@@ -40,11 +40,12 @@ const DEFAULT_MACROS = [
 
 const DEFAULT_SETTINGS = {
   theme: 'NetTerm Ansi (经典黑底)',
-  fontFamily: 'Consolas, "Courier New", "Microsoft YaHei Mono", monospace',
+  fontFamily: 'Consolas, "NSimSun", "Microsoft YaHei Mono", "Courier New", monospace',
   fontSize: 15,
   scrollback: 5000,
   termType: 'vt200',
   encoding: 'utf8',
+  resizeMode: 'auto',
   showFunctionBar: true,
   bellSound: false,
   autoLockMinutes: 0,
@@ -79,9 +80,22 @@ class VaultManager {
 
     const raw = fs.readFileSync(this.vaultPath, 'utf8');
     this.state = JSON.parse(raw);
-    if (!Array.isArray(this.state.macros) || this.state.macros.length < DEFAULT_MACROS.length) {
-      const byKey = new Map((this.state.macros || []).map((m) => [m.key, m]));
+    // 兼容迁移：若检测到 v1.0.0 旧版默认 shell 宏（F1 清屏 / F2 目录列表），自动升级为标准 VT200 键码
+    const isLegacyV100Defaults =
+      Array.isArray(this.state.macros) &&
+      this.state.macros.length === 12 &&
+      this.state.macros[0]?.key === 'F1' &&
+      this.state.macros[0]?.label === '清屏' &&
+      this.state.macros[0]?.command === 'clear\\r' &&
+      this.state.macros[1]?.label === '目录列表';
+
+    if (isLegacyV100Defaults || !Array.isArray(this.state.macros) || this.state.macros.length === 0) {
+      this.state.macros = DEFAULT_MACROS.map((m) => ({ ...m }));
+      this._saveRaw();
+    } else if (this.state.macros.length < DEFAULT_MACROS.length) {
+      const byKey = new Map(this.state.macros.map((m) => [m.key, m]));
       this.state.macros = DEFAULT_MACROS.map((def) => byKey.get(def.key) || def);
+      this._saveRaw();
     }
     this.state.settings = { ...DEFAULT_SETTINGS, ...(this.state.settings || {}) };
   }

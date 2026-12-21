@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { app, BrowserWindow, Menu, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, screen } = require('electron');
 const { VaultManager } = require('./vault');
 const { TerminalManager, expandMacroCommand } = require('./terminalManager');
 const { DEFAULT_SCHEMES, parseColorIni } = require('./colorParser');
@@ -62,6 +62,7 @@ function buildChineseMenu() {
         { label: '终端外观与配色设置', click: () => sendAction('open-settings') },
         { label: '编辑功能键 (F1-F20 / PF1-PF4)', click: () => sendAction('open-macros') },
         { label: '显示/隐藏功能键栏', click: () => sendAction('toggle-function-bar') },
+        { label: '切换画面适配模式 (80×24铺满 / 自由行列)', click: () => sendAction('toggle-resize-mode') },
         { type: 'separator' },
         { label: '设置 / 修改主密码', click: () => sendAction('open-master-password') },
         { label: '立即锁定客户端', accelerator: 'CmdOrCtrl+Alt+L', click: () => sendAction('lock-vault') },
@@ -205,11 +206,16 @@ function registerIpcHandlers() {
 
 function createWindow() {
   const iconPath = path.join(__dirname, '../../assets/icon.png');
+  const { workArea } = screen.getPrimaryDisplay();
+  const winWidth = Math.min(1180, Math.max(760, Math.floor(workArea.width * 0.92)));
+  const winHeight = Math.min(780, Math.max(540, Math.floor(workArea.height * 0.92)));
+
   mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 780,
-    minWidth: 820,
-    minHeight: 560,
+    width: winWidth,
+    height: winHeight,
+    minWidth: 720,
+    minHeight: 500,
+    center: true,
     title: 'StarTerm',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     backgroundColor: '#d4d0c8',

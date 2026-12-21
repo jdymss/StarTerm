@@ -124,16 +124,15 @@ body {
 
 .nt-select-compact {
   padding: 2px 4px;
-  max-width: 145px;
+  max-width: 112px;
 }
 
-/* 参考图一：顶部超薄单行功能键条 (F1-F20, PF1-PF4) */
+/* 参考图一：顶部超薄自适应功能键条 (F1-F20, PF1-PF4)，窄屏自动换行绝不截断 */
 .fn-strip {
   display: grid;
-  grid-template-columns: repeat(24, minmax(34px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(34px, 1fr));
   background: var(--win-bg);
   border-bottom: 1px solid var(--win-border-dark);
-  overflow-x: auto;
 }
 
 .fn-strip.hidden {
@@ -288,10 +287,17 @@ body {
   height: 100%;
   padding: 4px;
   display: none;
+  overflow: hidden;
 }
 
 .terminal-pane.active {
   display: block;
+}
+
+.terminal-pane.fixed-grid-pane.active {
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .welcome-panel {

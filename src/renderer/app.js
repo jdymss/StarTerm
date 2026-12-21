@@ -63,6 +63,10 @@
       $('status-timer').textContent = '00:00:00';
       $('btn-log').classList.remove('active');
       $('encoding-select').value = state.settings.encoding || 'utf8';
+      const defaultMode = state.settings.resizeMode && state.settings.resizeMode !== 'auto'
+        ? state.settings.resizeMode
+        : 'fixed80x24';
+      $('resize-mode-select').value = defaultMode;
       return;
     }
 
@@ -70,6 +74,7 @@
     $('status-protocol').textContent = `协议: ${session.protocol.toUpperCase()}`;
     $('status-encoding').textContent = `编码: ${(session.encoding || 'utf8').toUpperCase()}`;
     $('encoding-select').value = session.encoding || 'utf8';
+    $('resize-mode-select').value = session.resizeMode || 'fit';
     $('status-size').textContent = `${session.term.cols} × ${session.term.rows}`;
     $('status-log').textContent = session.logging ? '日志: 录制中' : '日志: 关闭';
     $('btn-log').classList.toggle('active', Boolean(session.logging));
@@ -117,15 +122,86 @@
     }
   }
 
+  const measureCanvas = document.createElement('canvas');
+  const measureCtx = measureCanvas.getContext('2d');
+
+  /**
+   * 终端画面自适应引擎：
+   * - fixed80x24 / fixed80x25：固定逻辑行列（80x24 / 80x25），根据桌面窗口实时尺寸动态缩放字体大小与行高铺满工作区
+   * - fit：自由行列模式，随窗口宽高动态增减终端行列数
+   */
+  function fitSessionToWindow(session) {
+    if (!session || !session.pane || session.pane.clientWidth < 40) return;
+
+    const mode = session.resizeMode || 'fit';
+    const fontFamily = state.settings.fontFamily || 'Consolas, monospace';
+    session.term.options.fontFamily = fontFamily;
+
+    if (mode === 'fixed80x24' || mode === 'fixed80x25') {
+      const targetCols = 80;
+      const targetRows = mode === 'fixed80x25' ? 25 : 24;
+      session.pane.classList.add('fixed-grid-pane');
+
+      const availW = Math.max(240, session.pane.clientWidth - 10);
+      const availH = Math.max(180, session.pane.clientHeight - 10);
+
+      // 寻找能使 80 列不溢出宽度的最大整数字号
+      let bestSize = 14;
+      for (let sz = 36; sz >= 9; sz -= 1) {
+        measureCtx.font = `${sz}px ${fontFamily}`;
+        const charW = measureCtx.measureText('MMMMMMMMMM').width / 10;
+        const estW = charW * targetCols;
+        const estH = Math.ceil(sz * 1.15) * targetRows;
+        if (estW <= availW && estH <= availH) {
+          bestSize = sz;
+          break;
+        }
+      }
+
+      session.term.options.lineHeight = 1.0;
+      session.term.options.fontSize = bestSize;
+      if (session.term.cols !== targetCols || session.term.rows !== targetRows) {
+        session.term.resize(targetCols, targetRows);
+      }
+
+      // 测量真实 DOM .xterm-screen 宽高，确保绝不超出且垂直方向舒适铺满
+      requestAnimationFrame(() => {
+        const screenEl = session.pane.querySelector('.xterm-screen');
+        if (!screenEl) return;
+        let currentSize = bestSize;
+        while (
+          currentSize > 9 &&
+          (screenEl.offsetWidth > availW || screenEl.offsetHeight > availH)
+        ) {
+          currentSize -= 1;
+          session.term.options.fontSize = currentSize;
+        }
+        const curH = screenEl.offsetHeight || currentSize * 1.15 * targetRows;
+        if (curH > 0 && curH < availH) {
+          const idealLineHeight = Math.min(1.55, Math.max(1.0, (availH / curH) * 1.0));
+          session.term.options.lineHeight = Number(idealLineHeight.toFixed(2));
+        }
+        api.resizeSession(session.id, targetCols, targetRows);
+        updateStatusBar();
+      });
+      return;
+    }
+
+    // 自由行列模式
+    session.pane.classList.remove('fixed-grid-pane');
+    session.term.options.lineHeight = 1.0;
+    session.term.options.fontSize = Number(state.settings.fontSize) || 15;
+    session.fitAddon.fit();
+    api.resizeSession(session.id, session.term.cols, session.term.rows);
+    updateStatusBar();
+  }
+
   function applyThemeToSessions(themeName) {
     const theme = state.themes[themeName];
     if (!theme) return;
     for (const session of state.sessions.values()) {
       session.term.options.theme = theme;
-      session.term.options.fontFamily = state.settings.fontFamily;
-      session.term.options.fontSize = Number(state.settings.fontSize) || 15;
-      session.fitAddon.fit();
-      api.resizeSession(session.id, session.term.cols, session.term.rows);
+      fitSessionToWindow(session);
     }
   }
 
@@ -140,8 +216,11 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'fn-key-btn';
-      btn.textContent = m.label && m.label !== m.key ? `${m.key}:${m.label}` : m.key;
-      btn.title = `${m.key} (${m.label || m.key}) -> ${m.command}`;
+      // 按钮保持简洁键名（如 F1..F20, PF1..PF4），避免中文长文本撑爆窗口宽度
+      btn.textContent = m.key;
+      btn.title = m.label && m.label !== m.key
+        ? `${m.key} (${m.label}) -> ${m.command}`
+        : `${m.key} -> ${m.command}`;
       btn.addEventListener('click', () => triggerMacro(m));
       strip.appendChild(btn);
     });
@@ -196,9 +275,8 @@
     const session = state.sessions.get(sessionId);
     if (session) {
       setTimeout(() => {
-        session.fitAddon.fit();
+        fitSessionToWindow(session);
         session.term.focus();
-        api.resizeSession(session.id, session.term.cols, session.term.rows);
       }, 20);
     }
     renderTabs();
@@ -251,12 +329,23 @@
     fitAddon.fit();
 
     const encoding = connectPayload.encoding || state.settings.encoding || 'utf8';
+    const protocol = connectPayload.protocol || 'ssh';
+    const termType = connectPayload.termType || state.settings.termType || (protocol === 'telnet' ? 'vt200' : 'xterm-256color');
+    const prefMode = state.settings.resizeMode || 'auto';
+    const resizeMode =
+      prefMode === 'auto'
+        ? protocol === 'telnet' || termType === 'vt200' || termType === 'vt100'
+          ? 'fixed80x24'
+          : 'fit'
+        : prefMode;
+
     const session = {
       id: sessionId,
       title: title || `${connectPayload.host}:${connectPayload.port}`,
-      protocol: connectPayload.protocol || 'ssh',
+      protocol,
       encoding,
-      connectPayload: { ...connectPayload, encoding },
+      resizeMode,
+      connectPayload: { ...connectPayload, encoding, termType },
       term,
       fitAddon,
       pane,
@@ -273,9 +362,7 @@
 
     const ro = new ResizeObserver(() => {
       if (state.activeSessionId === sessionId) {
-        fitAddon.fit();
-        api.resizeSession(sessionId, term.cols, term.rows);
-        updateStatusBar();
+        fitSessionToWindow(session);
       }
     });
     ro.observe(pane);
@@ -284,14 +371,16 @@
     state.sessions.set(sessionId, session);
     activateSession(sessionId);
 
+    const initCols = resizeMode === 'fit' ? term.cols : 80;
+    const initRows = resizeMode === 'fixed80x25' ? 25 : resizeMode === 'fixed80x24' ? 24 : term.rows;
     try {
       await api.connectSession({
         ...connectPayload,
         sessionId,
-        cols: term.cols,
-        rows: term.rows,
+        cols: initCols,
+        rows: initRows,
         encoding,
-        termType: connectPayload.termType || state.settings.termType || 'vt200',
+        termType,
       });
     } catch (err) {
       term.writeln(`\r\n\x1b[31m[错误] ${err.message}\x1b[0m`);
@@ -301,6 +390,17 @@
       updateStatusBar();
     }
   }
+
+  // 工具栏画面适配模式切换
+  $('resize-mode-select').addEventListener('change', () => {
+    const mode = $('resize-mode-select').value;
+    const session = state.sessions.get(state.activeSessionId);
+    if (session) {
+      session.resizeMode = mode;
+      fitSessionToWindow(session);
+      session.term.focus();
+    }
+  });
 
   // 工具栏编码实时切换
   $('encoding-select').addEventListener('change', async () => {
@@ -560,6 +660,7 @@
     $('set-scrollback').value = state.settings.scrollback || 5000;
     $('set-termtype').value = state.settings.termType || 'vt200';
     $('set-encoding').value = state.settings.encoding || 'utf8';
+    $('set-resize-mode').value = state.settings.resizeMode || 'auto';
     $('set-show-fnbar').checked = state.settings.showFunctionBar !== false;
     showModal('modal-settings');
   }
@@ -572,6 +673,7 @@
       scrollback: Number($('set-scrollback').value) || 5000,
       termType: $('set-termtype').value,
       encoding: $('set-encoding').value,
+      resizeMode: $('set-resize-mode').value,
       showFunctionBar: $('set-show-fnbar').checked,
     });
     renderFnStrip();
@@ -709,10 +811,14 @@
         });
         renderFnStrip();
         if (active) {
-          setTimeout(() => {
-            active.fitAddon.fit();
-            api.resizeSession(active.id, active.term.cols, active.term.rows);
-          }, 20);
+          setTimeout(() => fitSessionToWindow(active), 20);
+        }
+        break;
+      case 'toggle-resize-mode':
+        if (active) {
+          active.resizeMode = active.resizeMode === 'fit' ? 'fixed80x24' : 'fit';
+          fitSessionToWindow(active);
+          active.term.focus();
         }
         break;
       case 'open-settings':

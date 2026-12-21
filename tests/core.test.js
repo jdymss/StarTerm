@@ -180,3 +180,41 @@ test('功能键宏指令展开应正确处理 VT200 转义序列、回车与 ^C 
   assert.equal(expandMacroCommand('^C'), '\x03');
   assert.equal(expandMacroCommand('clear\\n'), 'clear\n');
 });
+
+test('VaultManager 应自动将 v1.0.0 旧版默认宏迁移为 VT200 标准键码并保留自定义宏', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'netterm-migrate-test-'));
+  try {
+    const legacyVault = {
+      version: 1,
+      hasMasterPassword: false,
+      localDeviceSalt: '00112233445566778899aabbccddeeff',
+      sites: [],
+      macros: [
+        { key: 'F1', label: '清屏', command: 'clear\\r' },
+        { key: 'F2', label: '目录列表', command: 'ls -la\\r' },
+        { key: 'F3', label: '系统负载', command: 'top\\r' },
+        { key: 'F4', label: '磁盘空间', command: 'df -h\\r' },
+        { key: 'F5', label: '内存状态', command: 'free -h\\r' },
+        { key: 'F6', label: '网络端口', command: 'ss -tulnp\\r' },
+        { key: 'F7', label: '当前路径', command: 'pwd\\r' },
+        { key: 'F8', label: '系统版本', command: 'uname -a\\r' },
+        { key: 'F9', label: '中断 ^C', command: '^C' },
+        { key: 'F10', label: '退出会话', command: 'exit\\r' },
+        { key: 'F11', label: '历史命令', command: 'history\\r' },
+        { key: 'F12', label: 'whoami', command: 'whoami\\r' },
+      ],
+      settings: {},
+    };
+    fs.writeFileSync(path.join(tmpDir, 'starterm-vault.json'), JSON.stringify(legacyVault), 'utf8');
+
+    const migrated = new VaultManager(tmpDir);
+    const macros = migrated.getMacros();
+    assert.equal(macros.length, 24);
+    assert.equal(macros[0].label, 'F1');
+    assert.equal(macros[0].command, '\\e[11~');
+    assert.equal(macros[20].key, 'PF1');
+    assert.equal(macros[20].command, '\\eOP');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

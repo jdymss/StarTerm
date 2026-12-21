@@ -39,6 +39,12 @@
           <option value="gb18030">GB18030</option>
           <option value="latin1">ISO-8859-1</option>
         </select>
+        <label class="toolbar-label" for="resize-mode-select">画面:</label>
+        <select id="resize-mode-select" class="nt-select nt-select-compact" title="切换终端窗口适配方式：80×24 铺满字体随窗口放大，适合 ERP/Telnet；自由行列适合 SSH">
+          <option value="fixed80x24">80×24 铺满</option>
+          <option value="fixed80x25">80×25 铺满</option>
+          <option value="fit">自由行列</option>
+        </select>
         <label class="toolbar-label" for="theme-select">配色:</label>
         <select id="theme-select" class="nt-select nt-select-compact" title="切换终端配色方案"></select>
       </div>
@@ -318,6 +324,15 @@
               <option value="gb18030">GB18030</option>
             </select>
           </div>
+        </div>
+        <div class="form-row">
+          <label>默认画面适配模式</label>
+          <select id="set-resize-mode" class="nt-select">
+            <option value="auto">智能匹配 (Telnet 默认 80×24 铺满，SSH 默认自由行列)</option>
+            <option value="fixed80x24">始终 80×24 自适应铺满窗口</option>
+            <option value="fixed80x25">始终 80×25 自适应铺满窗口</option>
+            <option value="fit">始终自由行列 (随窗口增减行列)</option>
+          </select>
         </div>
         <div class="form-row">
           <label class="checkbox-label">
