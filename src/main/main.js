@@ -503,7 +503,8 @@ function createWindow() {
   });
 
   windows.add(win);
-  debugLogger?.info('window', `已创建新窗口 #${windowSeq}（当前窗口数：${windows.size}）`);
+  win.maximize();
+  debugLogger?.info('window', `已创建新窗口 #${windowSeq}（当前窗口数：${windows.size}，已最大化全屏）`);
 
   win.loadFile(path.join(__dirname, '../renderer/index.html'));
   win.webContents.on('render-process-gone', (_, details) => {

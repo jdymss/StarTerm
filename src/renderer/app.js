@@ -207,7 +207,8 @@
     const cjk = window.StarTermCjkWidth;
     if (!cjk || !session?.term?.unicode) return;
     try {
-      const isWide = cjk.isCjkDoubleByteEncoding(session.encoding);
+      const boxMode = state.settings.boxWidthMode || 'double';
+      const isWide = boxMode === 'double' && cjk.isCjkDoubleByteEncoding(session.encoding);
       session.term.unicode.activeVersion = isWide ? 'cjk-wide' : '6';
     } catch (err) {
       api.logClientDebug({
@@ -224,7 +225,8 @@
     syncSessionUnicodeMode(session);
     const mode = session.resizeMode || 'fit';
     const baseFont = state.settings.fontFamily || 'Consolas, "NSimSun", monospace';
-    const isWide = window.StarTermCjkWidth?.isCjkDoubleByteEncoding(session.encoding);
+    const boxMode = state.settings.boxWidthMode || 'double';
+    const isWide = boxMode === 'double' && window.StarTermCjkWidth?.isCjkDoubleByteEncoding(session.encoding);
     const fontFamily = isWide ? `"StarTerm-CJK-Box", ${baseFont}` : baseFont;
     session.term.options.fontFamily = fontFamily;
 
@@ -567,6 +569,20 @@
       state.settings = await api.saveSettings({ resizeMode: mode });
       updateStatusBar();
     }
+  });
+
+  $('box-width-select').addEventListener('change', async () => {
+    const boxWidthMode = $('box-width-select').value;
+    state.settings = await api.saveSettings({ boxWidthMode });
+    state.sessions.forEach((session) => {
+      syncSessionUnicodeMode(session);
+      fitSessionToWindow(session);
+      if (session.term) {
+        session.term.refresh(0, session.term.rows - 1);
+      }
+    });
+    const active = state.sessions.get(state.activeSessionId);
+    if (active) active.term.focus();
   });
 
   $('encoding-select').addEventListener('change', async () => {
@@ -1588,6 +1604,7 @@
     logs.forEach((e) => appendDebugEntry(e));
 
     renderThemeSelect();
+    $('box-width-select').value = state.settings.boxWidthMode || 'double';
     renderFnStrip();
     document.querySelector('.toolbar')?.classList.toggle('hidden', state.settings.showToolbar === false);
     updateStatusBar();

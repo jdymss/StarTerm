@@ -73,6 +73,7 @@ const DEFAULT_SETTINGS = {
   termType: 'vt200',
   encoding: 'utf8',
   resizeMode: 'auto',
+  boxWidthMode: 'double',
   customFg: '',
   customBg: '',
   backspaceMode: 'del',
