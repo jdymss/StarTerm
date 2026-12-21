@@ -6,6 +6,7 @@ const path = require('path');
 const iconv = require('iconv-lite');
 const { Client: SSHClient } = require('ssh2');
 const { PrintCaptureStream, saveCapturedPrintJob } = require('./printCapture');
+const { isCjkDoubleByteEncoding, expandCjkBoxDrawing } = require('./cjkWidth');
 
 /**
  * 终端会话管理与协议引擎（支持 SSH2 与 Telnet，支持多字符集流式转码）
@@ -215,7 +216,11 @@ class TerminalManager {
 
   _decodeChunk(session, buf) {
     if (!buf || buf.length === 0) return '';
-    return session.decoder.write(buf);
+    const decoded = session.decoder.write(buf);
+    if (isCjkDoubleByteEncoding(session.encoding)) {
+      return expandCjkBoxDrawing(decoded);
+    }
+    return decoded;
   }
 
   _encodeInput(session, text) {
@@ -237,7 +242,8 @@ class TerminalManager {
     let replayedText = '';
     if (session.rawHistory && session.rawHistory.length > 0) {
       const freshDecoder = iconv.getDecoder(session.encoding);
-      replayedText = freshDecoder.write(Buffer.concat(session.rawHistory));
+      const rawText = freshDecoder.write(Buffer.concat(session.rawHistory));
+      replayedText = isCjkDoubleByteEncoding(session.encoding) ? expandCjkBoxDrawing(rawText) : rawText;
       session.decoder = freshDecoder;
     }
     return { encoding: session.encoding, replayedText };

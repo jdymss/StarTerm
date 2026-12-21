@@ -18,7 +18,7 @@ const {
   TELNET,
 } = require('../src/main/terminalManager');
 const { PrintCaptureStream, saveCapturedPrintJob } = require('../src/main/printCapture');
-const { isEastAsianAmbiguousWide, isCjkDoubleByteEncoding } = require('../src/main/cjkWidth');
+const { isEastAsianAmbiguousWide, isCjkDoubleByteEncoding, expandCjkBoxDrawing } = require('../src/main/cjkWidth');
 const { DebugLogger, redactSensitive } = require('../src/main/debugLogger');
 const {
   stripAnsiForPrint,
@@ -394,15 +394,20 @@ test('TerminalManager setEncoding 应支持从乱码 UTF-8 即时重解码回 BI
   }
 });
 
-test('cjkWidth 应正确识别 BIG5/GBK 双字节制表符与模糊宽度字符', () => {
+test('cjkWidth 应正确区分 BIG5 双字节制表符展开与 VT100 单列制表符', () => {
   assert.equal(isCjkDoubleByteEncoding('big5'), true);
   assert.equal(isCjkDoubleByteEncoding('GBK'), true);
   assert.equal(isCjkDoubleByteEncoding('utf8'), false);
-  assert.equal(isEastAsianAmbiguousWide(0x2500), true); // ─
-  assert.equal(isEastAsianAmbiguousWide(0x2502), true); // │
-  assert.equal(isEastAsianAmbiguousWide(0x250c), true); // ┌
-  assert.equal(isEastAsianAmbiguousWide(0x2191), true); // ↑
-  assert.equal(isEastAsianAmbiguousWide(0x0041), false); // A
+  // U+2500-U+257F 保持单列宽度，避免 VT100 ESC(0 弹出框溢出折行
+  assert.equal(isEastAsianAmbiguousWide(0x2500), false);
+  assert.equal(isEastAsianAmbiguousWide(0x2502), false);
+  assert.equal(isEastAsianAmbiguousWide(0x250c), false);
+  // 箭头等其他模糊宽度字符仍为 2 列
+  assert.equal(isEastAsianAmbiguousWide(0x2191), true);
+  assert.equal(isEastAsianAmbiguousWide(0x0041), false);
+  // BIG5/GBK 解码出的双字节制表符展开为 2 个连续单列字符
+  assert.equal(expandCjkBoxDrawing('┌──┐'), '┌──────┐');
+  assert.equal(expandCjkBoxDrawing('│'), '│ ');
 });
 
 test('Telnet 状态机应在收到 login: 与 Password: 时自动填入账号密码并执行后续脚本', async () => {
