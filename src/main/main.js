@@ -228,8 +228,9 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('terminal:set-encoding', (_, { sessionId, encoding }) => {
-    const normalized = terminalManager.setEncoding(sessionId, encoding);
-    return { ok: Boolean(normalized), encoding: normalized };
+    const res = terminalManager.setEncoding(sessionId, encoding);
+    if (!res) return { ok: false };
+    return { ok: true, encoding: res.encoding, replayedText: res.replayedText };
   });
 
   ipcMain.handle('terminal:toggle-log', (_, { sessionId, enable }) => {

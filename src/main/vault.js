@@ -79,6 +79,14 @@ const DEFAULT_SETTINGS = {
   showFunctionBar: true,
   bellSound: false,
   autoLockMinutes: 0,
+  lastQuickConnect: {
+    protocol: 'ssh',
+    host: '',
+    port: 22,
+    username: '',
+    termType: 'xterm-256color',
+    encoding: 'utf8',
+  },
   printToFile: {
     enabled: true,
     transcode: 'raw',

@@ -321,9 +321,61 @@ test('saveCapturedPrintJob 与 Telnet 端到端透传打印应正确导出 UTF-8
     assert.equal(screenText.join(''), 'READY\r\nDONE\r\n');
     assert.equal(printResult.filePath, outPath);
     assert.deepEqual(fs.readFileSync(outPath), rawBig5);
+
+    // 验证当初始编码为 utf8 导致历史显示乱码后，通过 setEncoding('big5') 可无损重解码历史登录页
+    const replayRes = mgr.setEncoding('p-test', 'big5');
+    assert.equal(replayRes.encoding, 'big5');
+    assert.equal(replayRes.replayedText, 'READY\r\nDONE\r\n');
+
     mgr.disconnectAll();
   } finally {
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('TerminalManager setEncoding 应支持从乱码 UTF-8 即时重解码回 BIG5 中文登录页', async () => {
+  const loginBanner = '系統公告：請輸入帳號密碼\r\nlogin: ';
+  const big5Banner = iconv.encode(loginBanner, 'big5');
+  const received = [];
+
+  const server = net.createServer((socket) => {
+    socket.write(big5Banner);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+
+  try {
+    let connectedResolve;
+    const connectedPromise = new Promise((r) => {
+      connectedResolve = r;
+    });
+    const mgr = new TerminalManager({
+      onData: (_, d) => received.push(d),
+      onStatus: (_, s) => {
+        if (s === 'connected') connectedResolve();
+      },
+      onError: (_, msg) => assert.fail(`Unexpected error: ${msg}`),
+    });
+
+    // 先故意以错误编码 utf8 连接，模拟登录页初屏乱码
+    mgr.connect('replay-test', {
+      protocol: 'telnet',
+      host: '127.0.0.1',
+      port,
+      encoding: 'utf8',
+    });
+
+    await connectedPromise;
+    await new Promise((r) => setTimeout(r, 100));
+    assert.notEqual(received.join(''), loginBanner);
+
+    // 运行中切换为 big5，应返回完整无乱码的原始登录页文本
+    const replay = mgr.setEncoding('replay-test', 'big5');
+    assert.equal(replay.encoding, 'big5');
+    assert.equal(replay.replayedText, loginBanner);
+    mgr.disconnectAll();
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
   }
 });

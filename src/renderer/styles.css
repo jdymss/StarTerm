@@ -300,6 +300,10 @@ body {
   justify-content: center;
 }
 
+.terminal-pane.fixed-grid-pane .xterm-viewport {
+  overflow-y: hidden !important;
+}
+
 .welcome-panel {
   position: absolute;
   inset: 0;

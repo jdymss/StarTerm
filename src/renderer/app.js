@@ -154,17 +154,21 @@
     const mode = session.resizeMode || 'fit';
     const fontFamily = state.settings.fontFamily || 'Consolas, "NSimSun", monospace';
     session.term.options.fontFamily = fontFamily;
+    const xtermEl = session.pane.querySelector('.xterm');
 
     if (mode === 'fixed80x24' || mode === 'fixed80x25') {
       const targetCols = 80;
       const targetRows = mode === 'fixed80x25' ? 25 : 24;
       session.pane.classList.add('fixed-grid-pane');
+      if (xtermEl) {
+        xtermEl.style.transform = '';
+      }
 
       const availW = Math.max(240, session.pane.clientWidth - 10);
       const availH = Math.max(180, session.pane.clientHeight - 10);
 
       let bestSize = 14;
-      for (let sz = 36; sz >= 9; sz -= 1) {
+      for (let sz = 48; sz >= 9; sz -= 1) {
         measureCtx.font = `${sz}px ${fontFamily}`;
         const charW = measureCtx.measureText('MMMMMMMMMM').width / 10;
         const estW = charW * targetCols;
@@ -183,7 +187,9 @@
 
       requestAnimationFrame(() => {
         const screenEl = session.pane.querySelector('.xterm-screen');
-        if (!screenEl) return;
+        const curXtermEl = session.pane.querySelector('.xterm');
+        if (!screenEl || !curXtermEl) return;
+
         let currentSize = bestSize;
         while (
           currentSize > 9 &&
@@ -192,11 +198,19 @@
           currentSize -= 1;
           session.term.options.fontSize = currentSize;
         }
-        const curH = screenEl.offsetHeight || currentSize * 1.15 * targetRows;
-        if (curH > 0 && curH < availH) {
-          const idealLineHeight = Math.min(1.55, Math.max(1.0, (availH / curH) * 1.0));
-          session.term.options.lineHeight = Number(idealLineHeight.toFixed(2));
-        }
+
+        const sw = screenEl.offsetWidth || 1;
+        const sh = screenEl.offsetHeight || 1;
+        let sx = availW / sw;
+        let sy = availH / sh;
+        // 允许 80x24 画面随全屏/宽屏自动拉伸铺满整个黑色区域（限制最大纵横变形比以防文字过度畸变）
+        const maxRatio = 1.48;
+        if (sx > sy * maxRatio) sx = sy * maxRatio;
+        if (sy > sx * maxRatio) sy = sx * maxRatio;
+
+        curXtermEl.style.transformOrigin = 'center center';
+        curXtermEl.style.transform = `scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+
         api.resizeSession(session.id, targetCols, targetRows);
         updateStatusBar();
       });
@@ -204,6 +218,10 @@
     }
 
     session.pane.classList.remove('fixed-grid-pane');
+    if (xtermEl) {
+      xtermEl.style.transform = '';
+      xtermEl.style.transformOrigin = '';
+    }
     session.term.options.lineHeight = 1.0;
     session.term.options.fontSize = Number(state.settings.fontSize) || 15;
     session.fitAddon.fit();
@@ -346,10 +364,14 @@
     const termType = connectPayload.termType || state.settings.termType || (protocol === 'telnet' ? 'vt200' : 'xterm-256color');
     const prefMode = state.settings.resizeMode || 'auto';
     const resizeMode =
-      prefMode === 'auto'
+      prefMode === 'auto' || prefMode === 'fit'
         ? protocol === 'telnet' || termType === 'vt200' || termType === 'vt100' || termType === 'NetTerm ANSI'
-          ? 'fixed80x24'
-          : 'fit'
+          ? prefMode === 'fit' && protocol === 'ssh'
+            ? 'fit'
+            : 'fixed80x24'
+          : prefMode === 'auto'
+            ? 'fit'
+            : prefMode
         : prefMode;
 
     const session = {
@@ -435,13 +457,16 @@
     }
   }
 
-  $('resize-mode-select').addEventListener('change', () => {
+  $('resize-mode-select').addEventListener('change', async () => {
     const mode = $('resize-mode-select').value;
     const session = state.sessions.get(state.activeSessionId);
     if (session) {
       session.resizeMode = mode;
       fitSessionToWindow(session);
       session.term.focus();
+    } else {
+      state.settings = await api.saveSettings({ resizeMode: mode });
+      updateStatusBar();
     }
   });
 
@@ -453,7 +478,13 @@
       if (res.ok) {
         session.encoding = res.encoding;
         session.connectPayload.encoding = res.encoding;
-        session.term.writeln(`\r\n\x1b[36m[StarTerm] 字符编码已切换为：${res.encoding.toUpperCase()}\x1b[0m`);
+        if (res.replayedText) {
+          session.term.reset();
+          session.term.write(res.replayedText);
+        } else {
+          session.term.writeln(`\r\n\x1b[36m[StarTerm] 字符编码已切换为：${res.encoding.toUpperCase()}\x1b[0m`);
+        }
+        session.statusMessage = `已连接 ${session.protocol.toUpperCase()} (${session.connectPayload.host || ''}:${session.connectPayload.port || ''} · ${res.encoding.toUpperCase()})`;
         updateStatusBar();
       }
     } else {
@@ -550,6 +581,9 @@
       $('site-port').value = proto === 'telnet' ? 23 : 22;
       if (proto === 'telnet') {
         $('site-termtype').value = 'vt200';
+        if ($('site-encoding').value === 'utf8') {
+          $('site-encoding').value = 'big5';
+        }
       }
     }
     toggleSiteFormFields();
@@ -622,17 +656,23 @@
     );
   });
 
-  // 快速连接逻辑
+  // 快速连接逻辑（记住上次成功连接参数）
   $('quick-protocol').addEventListener('change', () => {
     const isTelnet = $('quick-protocol').value === 'telnet';
     $('quick-port').value = isTelnet ? 23 : 22;
     if (isTelnet) {
       $('quick-termtype').value = 'vt200';
+      const last = state.settings.lastQuickConnect;
+      if (last && last.protocol === 'telnet' && last.encoding) {
+        $('quick-encoding').value = last.encoding;
+      } else if ($('quick-encoding').value === 'utf8') {
+        $('quick-encoding').value = 'big5';
+      }
     }
     $('quick-telnet-warn').classList.toggle('hidden', !isTelnet);
   });
 
-  $('quick-form').addEventListener('submit', (e) => {
+  $('quick-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const host = $('quick-host').value.trim();
     if (!host) return;
@@ -643,6 +683,11 @@
     const termType = $('quick-termtype').value;
     const encoding = $('quick-encoding').value;
     $('quick-password').value = '';
+
+    state.settings = await api.saveSettings({
+      lastQuickConnect: { protocol, host, port, username, termType, encoding },
+    });
+
     closeAllModals();
     createAndConnectSession(
       { protocol, host, port, username, password, termType, encoding },
@@ -990,11 +1035,19 @@
         await loadSites();
         showModal('modal-directory');
         break;
-      case 'quick-connect':
-        $('quick-encoding').value = state.settings.encoding || 'utf8';
+      case 'quick-connect': {
+        const last = state.settings.lastQuickConnect || {};
+        if (last.protocol) $('quick-protocol').value = last.protocol;
+        if (last.host) $('quick-host').value = last.host;
+        if (last.port) $('quick-port').value = last.port;
+        if (last.username) $('quick-username').value = last.username;
+        if (last.termType) $('quick-termtype').value = last.termType;
+        $('quick-encoding').value = last.encoding || state.settings.encoding || 'utf8';
+        $('quick-telnet-warn').classList.toggle('hidden', $('quick-protocol').value !== 'telnet');
         showModal('modal-quick');
         setTimeout(() => $('quick-host').focus(), 30);
         break;
+      }
       case 'reconnect-active':
         if (active) {
           const payload = { ...active.connectPayload };

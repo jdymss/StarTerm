@@ -216,7 +216,28 @@ class TerminalManager {
     if (session.printStream) {
       session.printStream.setEncoding(session.encoding);
     }
-    return session.encoding;
+    let replayedText = '';
+    if (session.rawHistory && session.rawHistory.length > 0) {
+      const freshDecoder = iconv.getDecoder(session.encoding);
+      replayedText = freshDecoder.write(Buffer.concat(session.rawHistory));
+      session.decoder = freshDecoder;
+    }
+    return { encoding: session.encoding, replayedText };
+  }
+
+  _appendRawHistory(session, buf) {
+    if (!buf || buf.length === 0) return;
+    if (!session.rawHistory) {
+      session.rawHistory = [];
+      session.rawHistoryBytes = 0;
+    }
+    session.rawHistory.push(Buffer.from(buf));
+    session.rawHistoryBytes += buf.length;
+    const MAX_HISTORY = 256 * 1024;
+    while (session.rawHistoryBytes > MAX_HISTORY && session.rawHistory.length > 1) {
+      const removed = session.rawHistory.shift();
+      session.rawHistoryBytes -= removed.length;
+    }
   }
 
   _createPrintStream(sessionId, getSession) {
@@ -224,6 +245,7 @@ class TerminalManager {
       encoding: getSession().encoding,
       onDisplayBytes: (buf) => {
         const s = getSession();
+        this._appendRawHistory(s, buf);
         const text = this._decodeChunk(s, buf);
         if (text) {
           this._writeLog(s, text);
@@ -257,6 +279,8 @@ class TerminalManager {
       termType: cfg.termType,
       encoding: cfg.encoding,
       decoder: iconv.getDecoder(cfg.encoding),
+      rawHistory: [],
+      rawHistoryBytes: 0,
       printStream: null,
       conn,
       stream: null,
@@ -282,6 +306,7 @@ class TerminalManager {
           stream.on('data', (chunk) => {
             const printCfg = this.getPrintSettings();
             if (printCfg && printCfg.enabled === false) {
+              this._appendRawHistory(session, chunk);
               const text = this._decodeChunk(session, chunk);
               if (text) {
                 this._writeLog(session, text);
@@ -359,6 +384,8 @@ class TerminalManager {
       termType: cfg.termType,
       encoding: cfg.encoding,
       decoder: iconv.getDecoder(cfg.encoding),
+      rawHistory: [],
+      rawHistoryBytes: 0,
       printStream: null,
       socket,
       logStream: null,
@@ -399,6 +426,7 @@ class TerminalManager {
       if (output.length > 0) {
         const printCfg = this.getPrintSettings();
         if (printCfg && printCfg.enabled === false) {
+          this._appendRawHistory(session, output);
           const text = this._decodeChunk(session, output);
           if (text) {
             this._writeLog(session, text);
