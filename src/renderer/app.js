@@ -177,29 +177,45 @@
       return 1;
     };
     const baseWcwidth = (cp) => (baseProvider ? baseProvider.wcwidth(cp) : fallbackWcwidth(cp));
-    term.unicode.register({
-      version: 'cjk-wide',
-      wcwidth(cp) {
-        if (cjk.isEastAsianAmbiguousWide(cp)) return 2;
-        return baseWcwidth(cp);
-      },
-      charProperties(cp, preceding) {
-        if (cjk.isEastAsianAmbiguousWide(cp)) {
-          return 4;
-        }
-        if (baseProvider) {
-          return baseProvider.charProperties(cp, preceding);
-        }
-        return fallbackWcwidth(cp) << 1;
-      },
-    });
+    try {
+      term.unicode.register({
+        version: 'cjk-wide',
+        wcwidth(cp) {
+          if (cjk.isEastAsianAmbiguousWide(cp)) return 2;
+          return baseWcwidth(cp);
+        },
+        charProperties(cp, preceding) {
+          if (cjk.isEastAsianAmbiguousWide(cp)) {
+            return 4;
+          }
+          if (baseProvider) {
+            return baseProvider.charProperties(cp, preceding);
+          }
+          return fallbackWcwidth(cp) << 1;
+        },
+      });
+    } catch (err) {
+      api.logClientDebug({
+        level: 'WARN',
+        scope: 'xterm',
+        message: `注册 cjk-wide Unicode 提供器失败（已回退默认）：${err.message}`,
+      });
+    }
   }
 
   function syncSessionUnicodeMode(session) {
     const cjk = window.StarTermCjkWidth;
     if (!cjk || !session?.term?.unicode) return;
-    const isWide = cjk.isCjkDoubleByteEncoding(session.encoding);
-    session.term.unicode.activeVersion = isWide ? 'cjk-wide' : '6';
+    try {
+      const isWide = cjk.isCjkDoubleByteEncoding(session.encoding);
+      session.term.unicode.activeVersion = isWide ? 'cjk-wide' : '6';
+    } catch (err) {
+      api.logClientDebug({
+        level: 'WARN',
+        scope: 'xterm',
+        message: `切换 Unicode 宽度模式失败：${err.message}`,
+      });
+    }
   }
 
   function fitSessionToWindow(session) {
@@ -417,6 +433,7 @@
 
     const theme = resolveEffectiveTheme(state.settings.theme);
     const term = new window.Terminal({
+      allowProposedApi: true,
       cursorBlink: true,
       fontFamily: state.settings.fontFamily,
       fontSize: Number(state.settings.fontSize) || 15,
