@@ -26,7 +26,8 @@
         <button id="btn-paste" class="nt-btn" title="粘贴到终端">📥 粘贴</button>
         <button id="btn-clear" class="nt-btn" title="清除屏幕 (Ctrl+K)">🧹 清屏</button>
         <button id="btn-log" class="nt-btn" title="开启/停止会话日志 (Ctrl+L)">📝 日志</button>
-        <button id="btn-print-settings" class="nt-btn" title="设定打印到文件 (ESC[5i 透传导出)">🖨️ 打印导出</button>
+        <button id="btn-print-screen" class="nt-btn" title="打印当前屏幕或选中内容 (Ctrl+P)">🖨️ 印屏</button>
+        <button id="btn-print-settings" class="nt-btn" title="打印与打印机设置（文件 / 本地打印机 / 网络打印机）">⚙️ 打印设置</button>
       </div>
 
       <div class="toolbar-sep"></div>
@@ -55,6 +56,7 @@
       <div class="toolbar-group">
         <button id="btn-macros" class="nt-btn" title="编辑 F1-F20 / PF1-PF4 功能键">⌨️ 功能键</button>
         <button id="btn-settings" class="nt-btn" title="字体与颜色设置">🎨 字体颜色</button>
+        <button id="btn-debug" class="nt-btn" title="显示/隐藏实时调试日志面板 (Ctrl+Shift+D)">🐞 调试</button>
         <button id="btn-lock" class="nt-btn" title="锁定客户端 / 主密码">🔒 安全锁</button>
       </div>
     </header>
@@ -85,6 +87,21 @@
       </div>
       <div id="terminals-container" class="terminals-container"></div>
     </main>
+
+    <!-- 可折叠实时 Debug 调试日志面板 -->
+    <section id="debug-panel" class="debug-panel hidden" aria-label="调试日志面板">
+      <div class="debug-header">
+        <strong>🐞 调试日志 (Debug)</strong>
+        <span id="debug-count" class="debug-count">0 条</span>
+        <div class="spacer"></div>
+        <button type="button" id="btn-debug-devtools" class="nt-btn nt-btn-xs" title="打开 Chromium 开发者工具 (F12)">DevTools (F12)</button>
+        <button type="button" id="btn-debug-copy" class="nt-btn nt-btn-xs">复制全部</button>
+        <button type="button" id="btn-debug-open-dir" class="nt-btn nt-btn-xs">日志目录</button>
+        <button type="button" id="btn-debug-clear" class="nt-btn nt-btn-xs">清空</button>
+        <button type="button" id="btn-debug-close" class="nt-btn nt-btn-xs">✕</button>
+      </div>
+      <div id="debug-log-list" class="debug-log-list"></div>
+    </section>
 
     <!-- 经典底部状态栏 -->
     <footer class="status-bar">
@@ -447,76 +464,168 @@
     </div>
 
     <!-- 参考图二：《设定打印到文件》弹窗 -->
-    <div id="modal-print" class="nt-dialog hidden" style="width: 520px;">
+    <div id="modal-print" class="nt-dialog hidden" style="width: 580px;">
       <div class="dialog-titlebar">
-        <span>🖨️ 设定打印到文件 (ESC[5i / \x9b5i 透传导出)</span>
+        <span>🖨️ 打印与打印机设置 (文件 / 本地打印机 / 网络打印机)</span>
         <button class="dialog-close" data-close="modal-print">✕</button>
       </div>
       <form id="print-form" class="dialog-body">
         <div class="form-row">
           <label class="checkbox-label">
             <input id="print-enabled" type="checkbox" checked />
-            <span>启用透传打印拦截（自动捕获主机发送的报表数据到文件，不刷乱屏幕）</span>
+            <span>启用透传打印拦截（自动捕获主机 ESC[5i / \x9b5i 报表，不刷乱屏幕）</span>
           </label>
         </div>
 
         <fieldset class="nt-fieldset" style="margin-bottom:10px;">
-          <legend>转码</legend>
-          <label class="radio-row">
-            <input type="radio" name="print-transcode" value="raw" checked />
-            <span>所有资料不作处理，直接存入文件（原样字节）</span>
-          </label>
-          <label class="radio-row">
-            <input type="radio" name="print-transcode" value="utf8-bom" />
-            <span>转为 UTF-8 编码（带 BOM，推荐直接用 Excel 打开不乱码）</span>
-          </label>
-          <label class="radio-row">
-            <input type="radio" name="print-transcode" value="big5" />
-            <span>转为 BIG5 码（适用于传统繁体格式报表）</span>
-          </label>
-          <label class="radio-row">
-            <input type="radio" name="print-transcode" value="gbk" />
-            <span>转为 GBK 码（适用于传统简体格式报表）</span>
-          </label>
-        </fieldset>
-
-        <fieldset class="nt-fieldset" style="margin-bottom:10px;">
-          <legend>文件名称</legend>
-          <div class="radio-input-row">
-            <label class="radio-row" style="min-width:96px;">
-              <input type="radio" name="print-target" value="file" />
-              <span>指定文件名</span>
+          <legend>打印输出目标</legend>
+          <div class="print-mode-tabs">
+            <label class="radio-row">
+              <input type="radio" name="print-mode" value="file" checked />
+              <span>导出到文件</span>
             </label>
-            <input id="print-filepath" type="text" class="nt-input" style="flex:1;" placeholder="例如 D:\ERP.xls" />
-            <button type="button" id="btn-browse-print-file" class="nt-btn">浏览...</button>
-          </div>
-          <label class="radio-row" style="margin-top:6px;">
-            <input type="radio" name="print-target" value="temp" checked />
-            <span>临时文件名（~PN????.TMP，存放在系统临时文件目录中）</span>
-          </label>
-        </fieldset>
-
-        <fieldset class="nt-fieldset" style="margin-bottom:10px;">
-          <legend>存档后续处理</legend>
-          <label class="radio-row">
-            <input type="radio" name="print-after" value="notify" checked />
-            <span>显示消息框告知存档完成</span>
-          </label>
-          <label class="radio-row">
-            <input type="radio" name="print-after" value="silent" />
-            <span>不作任何提示（仅在状态栏记录）</span>
-          </label>
-          <div class="radio-input-row" style="margin-top:4px;">
-            <label class="radio-row" style="min-width:108px;">
-              <input type="radio" name="print-after" value="launch" />
-              <span>启动指定程序</span>
+            <label class="radio-row">
+              <input type="radio" name="print-mode" value="local" />
+              <span>本地 / 共享打印机</span>
             </label>
-            <input id="print-launch-prog" type="text" class="nt-input" style="flex:1;" placeholder="选择要打开报表的程序 (如 EXCEL.EXE)" />
-            <button type="button" id="btn-browse-program" class="nt-btn">浏览...</button>
+            <label class="radio-row">
+              <input type="radio" name="print-mode" value="network" />
+              <span>网络打印机直连 (9100 / LPR)</span>
+            </label>
           </div>
         </fieldset>
+
+        <!-- 文件模式配置 -->
+        <div id="print-section-file">
+          <fieldset class="nt-fieldset" style="margin-bottom:10px;">
+            <legend>文件名称</legend>
+            <div class="radio-input-row">
+              <label class="radio-row" style="min-width:96px;">
+                <input type="radio" name="print-target" value="file" />
+                <span>指定文件名</span>
+              </label>
+              <input id="print-filepath" type="text" class="nt-input" style="flex:1;" placeholder="例如 D:\ERP.xls" />
+              <button type="button" id="btn-browse-print-file" class="nt-btn">浏览...</button>
+            </div>
+            <label class="radio-row" style="margin-top:6px;">
+              <input type="radio" name="print-target" value="temp" checked />
+              <span>临时文件名（~PN????.TMP，存放在系统临时文件目录中）</span>
+            </label>
+          </fieldset>
+
+          <fieldset class="nt-fieldset" style="margin-bottom:10px;">
+            <legend>存档后续处理</legend>
+            <label class="radio-row">
+              <input type="radio" name="print-after" value="notify" checked />
+              <span>显示消息框告知存档完成</span>
+            </label>
+            <label class="radio-row">
+              <input type="radio" name="print-after" value="silent" />
+              <span>不作任何提示（仅在状态栏记录）</span>
+            </label>
+            <div class="radio-input-row" style="margin-top:4px;">
+              <label class="radio-row" style="min-width:108px;">
+                <input type="radio" name="print-after" value="launch" />
+                <span>启动指定程序</span>
+              </label>
+              <input id="print-launch-prog" type="text" class="nt-input" style="flex:1;" placeholder="选择要打开报表的程序 (如 EXCEL.EXE)" />
+              <button type="button" id="btn-browse-program" class="nt-btn">浏览...</button>
+            </div>
+          </fieldset>
+        </div>
+
+        <!-- 本地/共享打印机配置 -->
+        <div id="print-section-local" class="hidden">
+          <fieldset class="nt-fieldset" style="margin-bottom:10px;">
+            <legend>选择系统已安装打印机（含 Windows 共享打印机）</legend>
+            <div class="radio-input-row" style="margin-bottom:8px;">
+              <select id="print-local-printer" class="nt-select" style="flex:1;"></select>
+              <button type="button" id="btn-refresh-printers" class="nt-btn">🔄 刷新</button>
+            </div>
+            <div class="print-inline-grid">
+              <label class="form-field-inline">
+                <span>输出方式：</span>
+                <select id="print-local-mode" class="nt-select">
+                  <option value="text">文本排版打印（推荐报表/印屏）</option>
+                  <option value="raw">RAW 原始字节直通（针式票据）</option>
+                </select>
+              </label>
+              <label class="form-field-inline">
+                <span>纸张方向：</span>
+                <select id="print-local-orientation" class="nt-select">
+                  <option value="auto">自动（&gt;95列横向）</option>
+                  <option value="portrait">纵向</option>
+                  <option value="landscape">横向</option>
+                </select>
+              </label>
+            </div>
+            <label class="checkbox-label" style="margin-top:6px;">
+              <input id="print-local-silent" type="checkbox" checked />
+              <span>静默直接打印（取消勾选则每次弹出系统打印确认框）</span>
+            </label>
+          </fieldset>
+        </div>
+
+        <!-- 网络打印机直连配置 -->
+        <div id="print-section-network" class="hidden">
+          <fieldset class="nt-fieldset" style="margin-bottom:10px;">
+            <legend>TCP/IP 网络打印机直连（无需本机提前装驱动）</legend>
+            <div class="print-inline-grid" style="margin-bottom:8px;">
+              <label class="form-field-inline">
+                <span>打印协议：</span>
+                <select id="print-net-protocol" class="nt-select">
+                  <option value="raw9100">RAW Socket (JetDirect 9100)</option>
+                  <option value="lpr515">LPR / LPD (RFC 1179 · 515)</option>
+                </select>
+              </label>
+              <label class="form-field-inline">
+                <span>端口号：</span>
+                <input id="print-net-port" type="number" min="1" max="65535" value="9100" class="nt-input" />
+              </label>
+            </div>
+            <div class="print-inline-grid" style="margin-bottom:6px;">
+              <label class="form-field-inline">
+                <span>IP / 主机：</span>
+                <input id="print-net-host" type="text" class="nt-input" placeholder="例如 192.168.1.200" />
+              </label>
+              <label id="print-net-queue-wrap" class="form-field-inline hidden">
+                <span>LPR 队列：</span>
+                <input id="print-net-queue" type="text" class="nt-input" value="lp" placeholder="如 lp / RAW" />
+              </label>
+            </div>
+            <label class="checkbox-label">
+              <input id="print-append-ff" type="checkbox" checked />
+              <span>发送末尾自动附加换页符 (\f / Form Feed)，防止最后一行卡纸</span>
+            </label>
+          </fieldset>
+        </div>
+
+        <fieldset class="nt-fieldset" style="margin-bottom:10px;">
+          <legend>数据转码（适用于导出文件、RAW 直通与网络打印）</legend>
+          <div class="print-transcode-grid">
+            <label class="radio-row">
+              <input type="radio" name="print-transcode" value="raw" checked />
+              <span>原样字节（不做转码）</span>
+            </label>
+            <label class="radio-row">
+              <input type="radio" name="print-transcode" value="utf8-bom" />
+              <span>UTF-8 带 BOM（推荐 Excel）</span>
+            </label>
+            <label class="radio-row">
+              <input type="radio" name="print-transcode" value="big5" />
+              <span>转为 BIG5 码（繁体）</span>
+            </label>
+            <label class="radio-row">
+              <input type="radio" name="print-transcode" value="gbk" />
+              <span>转为 GBK 码（简体）</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div id="print-test-feedback" class="hidden" style="margin-bottom:8px;"></div>
 
         <div class="form-actions">
+          <button type="button" id="btn-test-print" class="nt-btn">🧪 发送测试页</button>
           <div class="spacer"></div>
           <button type="submit" class="nt-primary-btn">确定</button>
           <button type="button" class="nt-btn" data-close="modal-print">取消</button>

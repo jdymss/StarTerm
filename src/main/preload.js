@@ -17,7 +17,7 @@ contextBridge.exposeInMainWorld('nettermAPI', {
   saveSite: (site) => ipcRenderer.invoke('sites:save', site),
   deleteSite: (siteId) => ipcRenderer.invoke('sites:delete', siteId),
 
-  // 设置与打印到文件
+  // 设置与打印（文件 / 本地打印机 / 网络打印机）
   getMacros: () => ipcRenderer.invoke('macros:get'),
   saveMacros: (macros) => ipcRenderer.invoke('macros:save', macros),
   getSettings: () => ipcRenderer.invoke('settings:get'),
@@ -26,6 +26,17 @@ contextBridge.exposeInMainWorld('nettermAPI', {
   browseLaunchProgram: () => ipcRenderer.invoke('dialog:browse-program'),
   openPathExternal: (filePath) => ipcRenderer.invoke('shell:open-path', filePath),
   showItemInFolder: (filePath) => ipcRenderer.invoke('shell:show-in-folder', filePath),
+  listPrinters: () => ipcRenderer.invoke('printers:list'),
+  printScreenText: (payload) => ipcRenderer.invoke('printers:print-screen', payload),
+  sendTestPrint: (printSettings) => ipcRenderer.invoke('printers:test', printSettings),
+
+  // 多窗口与调试诊断
+  openNewWindow: () => ipcRenderer.invoke('window:new'),
+  toggleDevTools: () => ipcRenderer.invoke('window:toggle-devtools'),
+  getDebugLogs: () => ipcRenderer.invoke('debug:list'),
+  clearDebugLogs: () => ipcRenderer.invoke('debug:clear'),
+  logClientDebug: (entry) => ipcRenderer.send('debug:client-log', entry),
+  openDebugLogDir: () => ipcRenderer.invoke('debug:open-dir'),
 
   // 配色方案
   getThemes: () => ipcRenderer.invoke('themes:list'),
@@ -63,6 +74,16 @@ contextBridge.exposeInMainWorld('nettermAPI', {
     const handler = (_, payload) => cb(payload);
     ipcRenderer.on('terminal:print-saved', handler);
     return () => ipcRenderer.removeListener('terminal:print-saved', handler);
+  },
+  onDebugLog: (cb) => {
+    const handler = (_, entry) => cb(entry);
+    ipcRenderer.on('debug:entry', handler);
+    return () => ipcRenderer.removeListener('debug:entry', handler);
+  },
+  onVaultUpdated: (cb) => {
+    const handler = () => cb();
+    ipcRenderer.on('vault:updated', handler);
+    return () => ipcRenderer.removeListener('vault:updated', handler);
   },
   onMenuAction: (cb) => {
     const handler = (_, action) => cb(action);

@@ -19,6 +19,15 @@ const {
 } = require('../src/main/terminalManager');
 const { PrintCaptureStream, saveCapturedPrintJob } = require('../src/main/printCapture');
 const { isEastAsianAmbiguousWide, isCjkDoubleByteEncoding } = require('../src/main/cjkWidth');
+const { DebugLogger, redactSensitive } = require('../src/main/debugLogger');
+const {
+  stripAnsiForPrint,
+  formatPrintableHtml,
+  validateNetworkPrinterConfig,
+  sendRawSocketPrint,
+  sendLprPrint,
+  dispatchPrintJob,
+} = require('../src/main/printerService');
 
 test('COLOR.INI 解析器应正确转换 RGB 与 NetTerm 经典配色', () => {
   assert.equal(rgbToHex('0,128,255'), '#0080ff');
@@ -451,4 +460,122 @@ test('Telnet 状态机应在收到 login: 与 Password: 时自动填入账号密
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test('DebugLogger 应自动脱敏密码与私钥并写入每日日志文件', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'starterm-debug-'));
+  try {
+    const logger = new DebugLogger({ logDir: tmpDir });
+    const entry = logger.net('ipc', '连接参数', {
+      host: '10.0.0.8',
+      password: 'SuperSecretPassword',
+      privateKey: '-----BEGIN KEY-----',
+    });
+    assert.equal(entry.meta.password, '***');
+    assert.equal(entry.meta.privateKey, '***');
+    assert.equal(entry.meta.host, '10.0.0.8');
+    assert.equal(redactSensitive({ token: 'abc', ok: true }).token, '***');
+
+    const logFile = logger.getTodayLogPath();
+    const content = fs.readFileSync(logFile, 'utf8');
+    assert.ok(content.includes('10.0.0.8'));
+    assert.ok(!content.includes('SuperSecretPassword'));
+    assert.ok(!content.includes('BEGIN KEY'));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('printerService 应正确清理 ANSI 控制码、自适应横纵向并校验网络打印机参数', () => {
+  const cleaned = stripAnsiForPrint('\x1b[32mERP报表\x1b[0m\r\n第二行\r\n');
+  assert.equal(cleaned, 'ERP报表\n第二行\n');
+
+  const portraitHtml = formatPrintableHtml('短行内容');
+  assert.ok(portraitHtml.includes('size: portrait'));
+
+  const landscapeHtml = formatPrintableHtml('X'.repeat(125));
+  assert.ok(landscapeHtml.includes('size: landscape'));
+
+  assert.throws(() => validateNetworkPrinterConfig({ networkHost: '' }), /IP 地址/);
+  assert.throws(() => validateNetworkPrinterConfig({ networkHost: '192.168.1.10', networkPort: 99999 }), /端口无效/);
+  const cfg = validateNetworkPrinterConfig({ networkHost: '192.168.1.20', networkProtocol: 'lpr515' });
+  assert.equal(cfg.port, 515);
+  assert.equal(cfg.queue, 'lp');
+});
+
+test('网络打印机 RAW 9100 与 LPR 515 端到端协议握手应正常投递数据', async () => {
+  // 1) Mock RAW Socket 9100
+  const rawChunks = [];
+  const rawServer = net.createServer((socket) => {
+    socket.on('data', (c) => rawChunks.push(c));
+  });
+  await new Promise((r) => rawServer.listen(0, '127.0.0.1', r));
+  const rawPort = rawServer.address().port;
+
+  try {
+    const res = await dispatchPrintJob(Buffer.from('測試報表\r\n', 'utf8'), 'utf8', {
+      mode: 'network',
+      networkProtocol: 'raw9100',
+      networkHost: '127.0.0.1',
+      networkPort: rawPort,
+      transcode: 'big5',
+      appendFormFeed: true,
+    });
+    assert.equal(res.protocol, 'raw9100');
+    await new Promise((r) => setTimeout(r, 80));
+    const received = Buffer.concat(rawChunks);
+    assert.equal(received[received.length - 1], 0x0c);
+    assert.ok(iconv.decode(received, 'big5').includes('測試報表'));
+  } finally {
+    await new Promise((r) => rawServer.close(r));
+  }
+
+  // 2) Mock RFC 1179 LPR 515
+  let step = 0;
+  const lprFrames = [];
+  const lprServer = net.createServer((socket) => {
+    socket.on('data', (chunk) => {
+      lprFrames.push(chunk);
+      step += 1;
+      // 每个 LPR 步骤回 ACK 0x00
+      socket.write(Buffer.from([0x00]));
+    });
+  });
+  await new Promise((r) => lprServer.listen(0, '127.0.0.1', r));
+  const lprPort = lprServer.address().port;
+
+  try {
+    const res = await sendLprPrint(Buffer.from('LPR_TEST_BODY\f', 'ascii'), {
+      networkHost: '127.0.0.1',
+      networkPort: lprPort,
+      lprQueue: 'RAW',
+    });
+    assert.equal(res.protocol, 'lpr515');
+    assert.ok(res.destination.endsWith('/RAW'));
+    assert.ok(step >= 5);
+    const joined = Buffer.concat(lprFrames).toString('latin1');
+    assert.ok(joined.includes('\x02RAW\n'));
+    assert.ok(joined.includes('LPR_TEST_BODY\f'));
+  } finally {
+    await new Promise((r) => lprServer.close(r));
+  }
+});
+
+test('dispatchPrintJob 在本地文本模式下应正确解码并调用系统打印回调', async () => {
+  let captured = null;
+  const res = await dispatchPrintJob(
+    iconv.encode('本地印表機測試', 'big5'),
+    'big5',
+    { mode: 'local', localMode: 'text', localPrinter: 'ERP-Printer', orientation: 'landscape', silent: true },
+    {
+      printTextFn: async (payload) => {
+        captured = payload;
+        return { target: 'local', protocol: 'os-print', destination: payload.deviceName, bytes: payload.text.length };
+      },
+    }
+  );
+  assert.equal(res.destination, 'ERP-Printer');
+  assert.equal(captured.text, '本地印表機測試');
+  assert.equal(captured.orientation, 'landscape');
+  assert.equal(captured.silent, true);
 });

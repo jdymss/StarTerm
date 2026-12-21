@@ -90,11 +90,21 @@ const DEFAULT_SETTINGS = {
   },
   printToFile: {
     enabled: true,
+    mode: 'file',
     transcode: 'raw',
     targetMode: 'temp',
     filePath: 'D:\\ERP.xls',
     afterSave: 'notify',
     launchProgram: '',
+    localPrinter: '',
+    localMode: 'text',
+    orientation: 'auto',
+    silent: true,
+    networkHost: '',
+    networkProtocol: 'raw9100',
+    networkPort: 9100,
+    lprQueue: 'lp',
+    appendFormFeed: true,
   },
 };
 

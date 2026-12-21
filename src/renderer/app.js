@@ -38,6 +38,8 @@
     return { ...m };
   });
 
+  const windowClientId = Math.random().toString(36).slice(2, 7);
+
   const state = {
     themes: {},
     settings: {},
@@ -50,6 +52,8 @@
     sessionCounter: 0,
     hasMasterPassword: false,
     lastPrintedFile: '',
+    debugEntries: [],
+    printers: [],
   };
 
   const $ = (id) => document.getElementById(id);
@@ -404,7 +408,7 @@
 
   async function createAndConnectSession(connectPayload, title) {
     state.sessionCounter += 1;
-    const sessionId = `sess-${Date.now()}-${state.sessionCounter}`;
+    const sessionId = `w-${windowClientId}-${Date.now()}-${state.sessionCounter}`;
 
     const pane = document.createElement('div');
     pane.className = 'terminal-pane';
@@ -522,6 +526,11 @@
         termType,
       });
     } catch (err) {
+      api.logClientDebug({
+        level: 'ERROR',
+        scope: 'renderer',
+        message: `发起连接异常 [${sessionId}]: ${err.message}`,
+      });
       term.writeln(`\r\n\x1b[31m[错误] ${err.message}\x1b[0m`);
       session.status = 'disconnected';
       session.statusMessage = err.message;
@@ -990,10 +999,84 @@
     }
   });
 
-  // 《设定打印到文件》逻辑
-  function openPrintModal() {
+  // 《打印与打印机设置》逻辑（文件 / 本地打印机 / 网络打印机）
+  function syncPrintModeSections() {
+    const mode = document.querySelector('input[name="print-mode"]:checked')?.value || 'file';
+    $('print-section-file').classList.toggle('hidden', mode !== 'file');
+    $('print-section-local').classList.toggle('hidden', mode !== 'local');
+    $('print-section-network').classList.toggle('hidden', mode !== 'network');
+    const netProto = $('print-net-protocol').value;
+    $('print-net-queue-wrap').classList.toggle('hidden', netProto !== 'lpr515');
+  }
+
+  function collectPrintFormSettings() {
+    return {
+      enabled: $('print-enabled').checked,
+      mode: document.querySelector('input[name="print-mode"]:checked')?.value || 'file',
+      transcode: document.querySelector('input[name="print-transcode"]:checked')?.value || 'raw',
+      targetMode: document.querySelector('input[name="print-target"]:checked')?.value || 'temp',
+      filePath: $('print-filepath').value.trim(),
+      afterSave: document.querySelector('input[name="print-after"]:checked')?.value || 'notify',
+      launchProgram: $('print-launch-prog').value.trim(),
+      localPrinter: $('print-local-printer').value,
+      localMode: $('print-local-mode').value,
+      orientation: $('print-local-orientation').value,
+      silent: $('print-local-silent').checked,
+      networkProtocol: $('print-net-protocol').value,
+      networkPort: Number($('print-net-port').value) || ($('print-net-protocol').value === 'lpr515' ? 515 : 9100),
+      networkHost: $('print-net-host').value.trim(),
+      lprQueue: $('print-net-queue').value.trim() || 'lp',
+      appendFormFeed: $('print-append-ff').checked,
+    };
+  }
+
+  function showPrintFeedback(msg, isErr = false) {
+    const el = $('print-test-feedback');
+    el.textContent = msg;
+    el.className = isErr ? 'warn-banner' : 'success-banner';
+    el.classList.remove('hidden');
+  }
+
+  async function refreshPrinterDropdown(selectedName = '') {
+    const sel = $('print-local-printer');
+    sel.innerHTML = '<option value="">正在读取系统打印机...</option>';
+    try {
+      const list = await api.listPrinters();
+      state.printers = list;
+      sel.innerHTML = '';
+      if (!list.length) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = '（未检测到本地打印机，可使用网络直连或导出文件）';
+        sel.appendChild(opt);
+        return;
+      }
+      const defOpt = document.createElement('option');
+      defOpt.value = '';
+      defOpt.textContent = '（使用系统默认打印机）';
+      sel.appendChild(defOpt);
+      list.forEach((p) => {
+        const opt = document.createElement('option');
+        opt.value = p.name;
+        opt.textContent = p.isDefault ? `${p.displayName}（默认）` : p.displayName;
+        sel.appendChild(opt);
+      });
+      if (selectedName && list.some((p) => p.name === selectedName)) {
+        sel.value = selectedName;
+      }
+    } catch (err) {
+      sel.innerHTML = `<option value="">读取打印机失败：${escapeHtml(err.message)}</option>`;
+    }
+  }
+
+  async function openPrintModal() {
     const p = state.settings.printToFile || {};
     $('print-enabled').checked = p.enabled !== false;
+
+    const mode = p.mode || 'file';
+    const modeEl = document.querySelector(`input[name="print-mode"][value="${mode}"]`);
+    if (modeEl) modeEl.checked = true;
+
     const tr = p.transcode || 'raw';
     const trEl = document.querySelector(`input[name="print-transcode"][value="${tr}"]`);
     if (trEl) trEl.checked = true;
@@ -1008,8 +1091,46 @@
     if (afEl) afEl.checked = true;
     $('print-launch-prog').value = p.launchProgram || '';
 
+    $('print-local-mode').value = p.localMode || 'text';
+    $('print-local-orientation').value = p.orientation || 'auto';
+    $('print-local-silent').checked = p.silent !== false;
+
+    $('print-net-protocol').value = p.networkProtocol || 'raw9100';
+    $('print-net-port').value = p.networkPort || (p.networkProtocol === 'lpr515' ? 515 : 9100);
+    $('print-net-host').value = p.networkHost || '';
+    $('print-net-queue').value = p.lprQueue || 'lp';
+    $('print-append-ff').checked = p.appendFormFeed !== false;
+
+    $('print-test-feedback').classList.add('hidden');
+    syncPrintModeSections();
     showModal('modal-print');
+    await refreshPrinterDropdown(p.localPrinter || '');
   }
+
+  document.querySelectorAll('input[name="print-mode"]').forEach((el) => {
+    el.addEventListener('change', syncPrintModeSections);
+  });
+
+  $('print-net-protocol').addEventListener('change', () => {
+    const isLpr = $('print-net-protocol').value === 'lpr515';
+    $('print-net-port').value = isLpr ? 515 : 9100;
+    syncPrintModeSections();
+  });
+
+  $('btn-refresh-printers').addEventListener('click', () => {
+    refreshPrinterDropdown($('print-local-printer').value);
+  });
+
+  $('btn-test-print').addEventListener('click', async () => {
+    const cfg = collectPrintFormSettings();
+    showPrintFeedback('正在发送测试页，请稍候...');
+    try {
+      const res = await api.sendTestPrint(cfg);
+      showPrintFeedback(`✅ 测试页已发送至：${res.destination || res.filePath}（${res.bytes} 字节）`);
+    } catch (err) {
+      showPrintFeedback(`❌ 测试打印失败：${err.message}`, true);
+    }
+  });
 
   $('btn-browse-print-file').addEventListener('click', async () => {
     const picked = await api.browseSavePrintFile($('print-filepath').value);
@@ -1029,21 +1150,112 @@
 
   $('print-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const transcode = document.querySelector('input[name="print-transcode"]:checked')?.value || 'raw';
-    const targetMode = document.querySelector('input[name="print-target"]:checked')?.value || 'temp';
-    const afterSave = document.querySelector('input[name="print-after"]:checked')?.value || 'notify';
-
     state.settings = await api.saveSettings({
-      printToFile: {
-        enabled: $('print-enabled').checked,
-        transcode,
-        targetMode,
-        filePath: $('print-filepath').value.trim(),
-        afterSave,
-        launchProgram: $('print-launch-prog').value.trim(),
-      },
+      printToFile: collectPrintFormSettings(),
     });
     closeAllModals();
+  });
+
+  function extractSessionScreenText(session) {
+    if (!session || !session.term) return '';
+    const sel = session.term.getSelection();
+    if (sel && sel.trim()) return sel;
+    const buf = session.term.buffer.active;
+    const start = buf.viewportY;
+    const end = Math.min(buf.length, start + session.term.rows);
+    const lines = [];
+    for (let i = start; i < end; i++) {
+      const line = buf.getLine(i);
+      lines.push(line ? line.translateToString(true) : '');
+    }
+    return lines.join('\r\n');
+  }
+
+  async function printActiveScreen() {
+    const session = state.sessions.get(state.activeSessionId);
+    if (!session) {
+      openPrintModal();
+      return;
+    }
+    const text = extractSessionScreenText(session);
+    if (!text.trim()) {
+      session.term.writeln('\r\n\x1b[33m[StarTerm] 当前屏幕为空，无可打印内容\x1b[0m');
+      return;
+    }
+    try {
+      const res = await api.printScreenText({ text, encoding: session.encoding });
+      session.statusMessage = `打印完成：${res.destination || res.filePath} (${res.bytes} 字节)`;
+      updateStatusBar();
+      session.term.writeln(`\r\n\x1b[36m[StarTerm] 已发送打印任务至 ${res.destination || res.filePath}（${res.bytes} 字节）\x1b[0m`);
+    } catch (err) {
+      session.term.writeln(`\r\n\x1b[31m[打印失败] ${err.message}\x1b[0m`);
+    }
+  }
+
+  // 实时 Debug 调试面板
+  function appendDebugEntry(entry) {
+    if (!entry) return;
+    state.debugEntries.push(entry);
+    if (state.debugEntries.length > 500) {
+      state.debugEntries.shift();
+    }
+    $('debug-count').textContent = `${state.debugEntries.length} 条`;
+    const list = $('debug-log-list');
+    const div = document.createElement('div');
+    div.className = `debug-entry level-${entry.level || 'INFO'}`;
+    const timeStr = (entry.ts || '').slice(11, 23);
+    const metaStr = entry.meta ? ` | ${JSON.stringify(entry.meta)}` : '';
+    div.textContent = `[${timeStr}] [${entry.level}] [${entry.scope}] ${entry.message}${metaStr}`;
+    list.appendChild(div);
+    while (list.childElementCount > 500) {
+      list.removeChild(list.firstChild);
+    }
+    list.scrollTop = list.scrollHeight;
+  }
+
+  function toggleDebugPanel(forceState = null) {
+    const panel = $('debug-panel');
+    const willShow = forceState === null ? panel.classList.contains('hidden') : Boolean(forceState);
+    panel.classList.toggle('hidden', !willShow);
+    $('btn-debug').classList.toggle('active', willShow);
+    const active = state.sessions.get(state.activeSessionId);
+    if (active) {
+      setTimeout(() => fitSessionToWindow(active), 20);
+    }
+  }
+
+  $('btn-debug-devtools').addEventListener('click', () => api.toggleDevTools());
+  $('btn-debug-clear').addEventListener('click', async () => {
+    await api.clearDebugLogs();
+    state.debugEntries = [];
+    $('debug-log-list').innerHTML = '';
+    $('debug-count').textContent = '0 条';
+  });
+  $('btn-debug-open-dir').addEventListener('click', () => api.openDebugLogDir());
+  $('btn-debug-close').addEventListener('click', () => toggleDebugPanel(false));
+  $('btn-debug-copy').addEventListener('click', async () => {
+    const text = state.debugEntries
+      .map((e) => `[${e.ts}] [${e.level}] [${e.scope}] ${e.message}${e.meta ? ` | ${JSON.stringify(e.meta)}` : ''}`)
+      .join('\n');
+    await navigator.clipboard.writeText(text || '（暂无调试日志）');
+    $('btn-debug-copy').textContent = '已复制';
+    setTimeout(() => { $('btn-debug-copy').textContent = '复制全部'; }, 1200);
+  });
+
+  window.addEventListener('error', (ev) => {
+    api.logClientDebug({
+      level: 'ERROR',
+      scope: 'renderer-error',
+      message: `${ev.message || '未知脚本错误'} (${ev.filename || ''}:${ev.lineno || 0})`,
+    });
+  });
+
+  window.addEventListener('unhandledrejection', (ev) => {
+    api.logClientDebug({
+      level: 'ERROR',
+      scope: 'renderer-promise',
+      message: String(ev.reason?.message || ev.reason || '未处理的 Promise 拒绝'),
+    });
   });
 
   $('btn-print-open-file').addEventListener('click', async () => {
@@ -1168,8 +1380,14 @@
           updateStatusBar();
         }
         break;
+      case 'print-screen':
+        await printActiveScreen();
+        break;
       case 'open-print-settings':
         openPrintModal();
+        break;
+      case 'toggle-debug':
+        toggleDebugPanel();
         break;
       case 'import-color-ini':
         $('btn-import-ini').click();
@@ -1235,9 +1453,11 @@
   $('btn-paste').addEventListener('click', () => handleAction('paste'));
   $('btn-clear').addEventListener('click', () => handleAction('clear-screen'));
   $('btn-log').addEventListener('click', () => handleAction('toggle-log'));
+  $('btn-print-screen').addEventListener('click', () => handleAction('print-screen'));
   $('btn-print-settings').addEventListener('click', () => handleAction('open-print-settings'));
   $('btn-macros').addEventListener('click', () => handleAction('open-macros'));
   $('btn-settings').addEventListener('click', () => handleAction('open-settings'));
+  $('btn-debug').addEventListener('click', () => handleAction('toggle-debug'));
   $('btn-lock').addEventListener('click', () => handleAction('lock-vault'));
 
   window.addEventListener('resize', () => {
@@ -1299,16 +1519,28 @@
     }
   });
 
-  api.onPrintSaved(({ sessionId, filePath, bytes, afterSave }) => {
-    state.lastPrintedFile = filePath;
+  api.onPrintSaved(({ sessionId, target, destination, filePath, bytes, afterSave }) => {
+    const dest = destination || filePath || '';
+    if (target === 'file' || !target) {
+      state.lastPrintedFile = filePath || dest;
+    }
     const session = state.sessions.get(sessionId);
     if (session) {
-      session.statusMessage = `打印报表已保存：${filePath} (${bytes} 字节)`;
+      session.statusMessage = target === 'file' || !target
+        ? `打印报表已保存：${dest} (${bytes} 字节)`
+        : `透传打印已发送至：${dest} (${bytes} 字节)`;
       updateStatusBar();
     }
-    if (afterSave === 'notify') {
-      $('print-done-info').innerHTML = `报表数据已成功写入以下文件：<br/><strong>${escapeHtml(filePath)}</strong><br/>文件大小：${bytes} 字节`;
+    if ((target === 'file' || !target) && afterSave === 'notify') {
+      $('print-done-info').innerHTML = `报表数据已成功写入以下文件：<br/><strong>${escapeHtml(dest)}</strong><br/>文件大小：${bytes} 字节`;
       showModal('modal-print-done');
+    }
+  });
+
+  api.onDebugLog((entry) => appendDebugEntry(entry));
+  api.onVaultUpdated(() => {
+    if ($('lock-overlay').classList.contains('hidden')) {
+      loadSites();
     }
   });
 
@@ -1320,6 +1552,9 @@
     state.themes = await api.getThemes();
     state.settings = await api.getSettings();
     state.macros = await api.getMacros();
+
+    const logs = await api.getDebugLogs();
+    logs.forEach((e) => appendDebugEntry(e));
 
     renderThemeSelect();
     renderFnStrip();

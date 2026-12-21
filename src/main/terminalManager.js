@@ -168,16 +168,26 @@ function parseTelnetStream(chunk, options = {}) {
 }
 
 class TerminalManager {
-  constructor({ onData, onStatus, onError, onPrintSaved, getPrintSettings, logDir }) {
+  constructor({ onData, onStatus, onError, onPrintSaved, getPrintSettings, printJobHandler, onDebug, logDir }) {
     this.sessions = new Map();
     this.onData = onData;
     this.onStatus = onStatus;
     this.onError = onError;
     this.onPrintSaved = onPrintSaved;
     this.getPrintSettings = getPrintSettings || (() => ({ enabled: true }));
+    this.printJobHandler = printJobHandler || null;
+    this.onDebug = onDebug || null;
     this.logDir = logDir;
     if (this.logDir) {
       fs.mkdirSync(this.logDir, { recursive: true });
+    }
+  }
+
+  _debug(level, scope, message, meta) {
+    if (this.onDebug) {
+      try {
+        this.onDebug(level, scope, message, meta);
+      } catch (_) {}
     }
   }
 
@@ -188,6 +198,14 @@ class TerminalManager {
     const rows = Number.parseInt(config.rows, 10) || 24;
     const termType = config.termType || (protocol === 'telnet' ? 'vt200' : 'xterm-256color');
     const encoding = normalizeEncoding(config.encoding || 'utf8');
+
+    this._debug('NET', protocol, `[${sessionId}] 开始连接 ${config.host}:${config.port || (protocol === 'telnet' ? 23 : 22)}`, {
+      cols,
+      rows,
+      termType,
+      encoding,
+      autoLogin: config.autoLogin !== false,
+    });
 
     if (protocol === 'telnet') {
       return this._connectTelnet(sessionId, { ...config, cols, rows, termType, encoding });
@@ -255,15 +273,27 @@ class TerminalManager {
       },
       onPrintComplete: (rawBuffer) => {
         const s = getSession();
-        try {
-          const printCfg = this.getPrintSettings();
-          const result = saveCapturedPrintJob(rawBuffer, s.encoding, printCfg);
-          if (this.onPrintSaved) {
-            this.onPrintSaved(sessionId, result);
-          }
-        } catch (err) {
-          this.onError(sessionId, `保存打印文件失败：${err.message}`);
-        }
+        const printCfg = this.getPrintSettings();
+        this._debug('INFO', 'print', `[${sessionId}] 捕获到透传打印任务`, {
+          mode: printCfg?.mode || 'file',
+          bytes: rawBuffer.length,
+        });
+        Promise.resolve()
+          .then(() => {
+            if (this.printJobHandler) {
+              return this.printJobHandler(rawBuffer, s.encoding, printCfg);
+            }
+            return saveCapturedPrintJob(rawBuffer, s.encoding, printCfg);
+          })
+          .then((result) => {
+            if (this.onPrintSaved) {
+              this.onPrintSaved(sessionId, result);
+            }
+          })
+          .catch((err) => {
+            this._debug('ERROR', 'print', `[${sessionId}] 打印输出失败：${err.message}`);
+            this.onError(sessionId, `打印输出失败：${err.message}`);
+          });
       },
     });
   }
@@ -341,6 +371,7 @@ class TerminalManager {
     });
 
     conn.on('error', (err) => {
+      this._debug('ERROR', 'ssh', `[${sessionId}] SSH 错误 (${err.level || err.code || 'unknown'}): ${err.message}`);
       this.onError(sessionId, `SSH 连接错误：${err.message}`);
       this.onStatus(sessionId, 'disconnected', `连接失败：${err.message}`);
       this.disconnect(sessionId);
@@ -388,6 +419,7 @@ class TerminalManager {
     if (al.stage === 'wait-user') {
       if (/(?:login|username|user\s*name|user|帳號|賬號|用戶名)\s*[:：]\s*$/i.test(al.tail)) {
         al.tail = '';
+        this._debug('NET', 'telnet', `[${session.id}] 自动登录检测到账号提示符`);
         if (al.username) {
           al.stage = al.password ? 'wait-pass' : 'wait-script';
           setTimeout(() => {
@@ -409,6 +441,7 @@ class TerminalManager {
     if (al.stage === 'wait-pass') {
       if (/(?:password|pass\s*word|passwd|密碼)\s*[:：]\s*$/i.test(al.tail)) {
         al.tail = '';
+        this._debug('NET', 'telnet', `[${session.id}] 自动登录检测到密码提示符`);
         al.stage = al.script ? 'wait-script' : 'done';
         setTimeout(() => {
           if (!session.closed && session.socket && !session.socket.destroyed) {
@@ -474,6 +507,7 @@ class TerminalManager {
 
     socket.connect(session.port, cfg.host, () => {
       socket.setTimeout(0);
+      this._debug('NET', 'telnet', `[${sessionId}] TCP 连接已建立 ${cfg.host}:${session.port}`);
       this.onStatus(
         sessionId,
         'connected',
@@ -510,11 +544,13 @@ class TerminalManager {
     });
 
     socket.on('timeout', () => {
+      this._debug('ERROR', 'telnet', `[${sessionId}] Telnet 连接超时（15 秒无响应）`);
       this.onError(sessionId, 'Telnet 连接超时（15 秒无响应）');
       this.disconnect(sessionId);
     });
 
     socket.on('error', (err) => {
+      this._debug('ERROR', 'telnet', `[${sessionId}] Telnet 错误 (${err.code || 'unknown'}): ${err.message}`);
       this.onError(sessionId, `Telnet 连接错误：${err.message}`);
       this.onStatus(sessionId, 'disconnected', `连接失败：${err.message}`);
       this.disconnect(sessionId);

@@ -7,34 +7,127 @@ const { app, BrowserWindow, Menu, ipcMain, dialog, screen, shell } = require('el
 const { VaultManager } = require('./vault');
 const { TerminalManager, expandMacroCommand } = require('./terminalManager');
 const { DEFAULT_SCHEMES, parseColorIni } = require('./colorParser');
+const { DebugLogger } = require('./debugLogger');
+const { dispatchPrintJob, formatPrintableHtml } = require('./printerService');
 
-let mainWindow = null;
+const windows = new Set();
+const sessionOwners = new Map();
 let vault = null;
 let terminalManager = null;
+let debugLogger = null;
 let customThemes = {};
+let windowSeq = 0;
 
 function getUserDataDir() {
   return path.join(app.getPath('userData'), 'starterm-data');
 }
 
-function sendToRenderer(channel, payload) {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send(channel, payload);
+function getTargetWindow(senderWindow) {
+  if (senderWindow && !senderWindow.isDestroyed()) return senderWindow;
+  const focused = BrowserWindow.getFocusedWindow();
+  if (focused && !focused.isDestroyed()) return focused;
+  for (const win of windows) {
+    if (!win.isDestroyed()) return win;
+  }
+  return null;
+}
+
+function sendToWindow(win, channel, payload) {
+  if (win && !win.isDestroyed()) {
+    win.webContents.send(channel, payload);
   }
 }
 
+function sendToSessionOwner(sessionId, channel, payload) {
+  const win = sessionOwners.get(sessionId);
+  if (win && !win.isDestroyed()) {
+    win.webContents.send(channel, payload);
+    return;
+  }
+  // 兜底：若找不到映射则仅忽略，防止误发送到其他窗口
+}
+
+function broadcastToWindows(channel, payload) {
+  for (const win of windows) {
+    if (!win.isDestroyed()) {
+      win.webContents.send(channel, payload);
+    }
+  }
+}
+
+/**
+ * 使用隐藏无边框 BrowserWindow 按等宽字体排版并调用系统打印机输出文本报表
+ */
+function printTextWithHiddenWindow({ text, deviceName = '', orientation = 'auto', silent = true, title = 'StarTerm 打印作业' }) {
+  return new Promise((resolve, reject) => {
+    const html = formatPrintableHtml(text, { orientation, title });
+    const dataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+    const printWin = new BrowserWindow({
+      show: false,
+      webPreferences: {
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+    let finished = false;
+    const done = (err, info) => {
+      if (finished) return;
+      finished = true;
+      try {
+        if (!printWin.isDestroyed()) printWin.close();
+      } catch (_) {}
+      if (err) reject(err);
+      else resolve(info);
+    };
+
+    const timer = setTimeout(() => done(new Error('系统打印准备超时（15 秒）')), 15000);
+    printWin.webContents.on('did-fail-load', (_, errorCode, errorDesc) => {
+      clearTimeout(timer);
+      done(new Error(`加载打印页面失败：${errorDesc} (${errorCode})`));
+    });
+    printWin.webContents.on('did-finish-load', () => {
+      const opts = {
+        silent: Boolean(silent),
+        printBackground: false,
+      };
+      if (deviceName) {
+        opts.deviceName = deviceName;
+      }
+      printWin.webContents.print(opts, (success, failureReason) => {
+        clearTimeout(timer);
+        if (!success) {
+          done(new Error(`系统打印未完成：${failureReason || '用户取消或打印机异常'}`));
+        } else {
+          done(null, {
+            target: 'local',
+            protocol: 'os-print',
+            destination: deviceName || '系统默认打印机',
+            bytes: Buffer.byteLength(text || '', 'utf8'),
+          });
+        }
+      });
+    });
+
+    printWin.loadURL(dataUrl);
+  });
+}
+
 function buildChineseMenu() {
-  const sendAction = (action) => sendToRenderer('menu:action', action);
+  const sendAction = (action) => sendToWindow(getTargetWindow(), 'menu:action', action);
 
   const template = [
     {
       label: '文件(&F)',
       submenu: [
+        { label: '新建 StarTerm 窗口', accelerator: 'CmdOrCtrl+Shift+N', click: () => createWindow() },
+        { type: 'separator' },
         { label: '快速连接...', accelerator: 'CmdOrCtrl+N', click: () => sendAction('quick-connect') },
         { label: '打开电话簿...', accelerator: 'CmdOrCtrl+D', click: () => sendAction('open-directory') },
         { type: 'separator' },
+        { label: '打印当前屏幕...', accelerator: 'CmdOrCtrl+P', click: () => sendAction('print-screen') },
+        { label: '打印与打印机设置...', click: () => sendAction('open-print-settings') },
         { label: '开启/停止会话日志', accelerator: 'CmdOrCtrl+L', click: () => sendAction('toggle-log') },
-        { label: '打印到文件设置...', click: () => sendAction('open-print-settings') },
         { label: '导入 COLOR.INI 配色...', click: () => sendAction('import-color-ini') },
         { type: 'separator' },
         { label: '断开当前连接', accelerator: 'CmdOrCtrl+W', click: () => sendAction('disconnect-active') },
@@ -74,16 +167,28 @@ function buildChineseMenu() {
     {
       label: '帮助(&H)',
       submenu: [
+        { label: '显示/隐藏调试日志面板 (Debug)', accelerator: 'CmdOrCtrl+Shift+D', click: () => sendAction('toggle-debug') },
+        {
+          label: '打开开发者工具 (DevTools)',
+          accelerator: 'F12',
+          click: () => {
+            const win = getTargetWindow();
+            if (win && !win.isDestroyed()) {
+              win.webContents.toggleDevTools();
+            }
+          },
+        },
+        { type: 'separator' },
         { label: '快捷键与宏语法说明', click: () => sendAction('open-help') },
         {
           label: '关于 StarTerm',
           click: () => {
-            dialog.showMessageBox(mainWindow, {
+            dialog.showMessageBox(getTargetWindow(), {
               type: 'info',
               title: '关于 StarTerm',
-              message: 'StarTerm v1.0.0',
+              message: `StarTerm v${app.getVersion()}`,
               detail:
-                '致敬经典终端工具 NetTerm 5.4.0.2。\n支持 SSH2 / Telnet 多标签终端、电话簿加密存储、COLOR.INI 配色方案与 F1-F12 快捷功能键。',
+                '致敬经典终端工具 NetTerm 5.4.0.2 / TCP-Pro PN300。\n支持 SSH2 / Telnet 多窗口与多标签终端、电话簿加密存储、COLOR.INI 配色方案、本地与网络打印机（RAW 9100 / LPR 515）及实时 Debug 调试日志。',
             });
           },
         },
@@ -103,22 +208,41 @@ function registerIpcHandlers() {
 
   ipcMain.handle('vault:unlock', (_, password) => {
     const ok = vault.unlock(password);
+    debugLogger.info('vault', ok ? '主密码解锁成功' : '主密码解锁失败');
     return { ok, isLocked: vault.isLocked() };
   });
 
   ipcMain.handle('vault:lock', () => {
     vault.lock();
+    debugLogger.info('vault', '客户端已锁定');
+    broadcastToWindows('vault:updated');
     return { isLocked: vault.isLocked() };
   });
 
   ipcMain.handle('vault:set-master-password', (_, { newPassword, currentPassword }) => {
     vault.setMasterPassword(newPassword, currentPassword);
+    debugLogger.info('vault', '主密码已更新');
     return { ok: true, hasMasterPassword: true };
   });
 
   ipcMain.handle('sites:list', () => vault.listSites(false));
-  ipcMain.handle('sites:save', (_, site) => vault.saveSite(site));
-  ipcMain.handle('sites:delete', (_, siteId) => vault.deleteSite(siteId));
+  ipcMain.handle('sites:save', (_, site) => {
+    const saved = vault.saveSite(site);
+    debugLogger.info('vault', `已保存站点：${saved.name}`, {
+      protocol: saved.protocol,
+      host: saved.host,
+      port: saved.port,
+      encoding: saved.encoding,
+      autoLogin: saved.autoLogin,
+    });
+    broadcastToWindows('vault:updated');
+    return saved;
+  });
+  ipcMain.handle('sites:delete', (_, siteId) => {
+    const ok = vault.deleteSite(siteId);
+    broadcastToWindows('vault:updated');
+    return ok;
+  });
 
   ipcMain.handle('macros:get', () => vault.getMacros());
   ipcMain.handle('macros:save', (_, macros) => vault.saveMacros(macros));
@@ -126,8 +250,37 @@ function registerIpcHandlers() {
   ipcMain.handle('settings:get', () => vault.getSettings());
   ipcMain.handle('settings:save', (_, partial) => vault.saveSettings(partial));
 
-  ipcMain.handle('dialog:browse-print-file', async (_, defaultPath) => {
-    const res = await dialog.showSaveDialog(mainWindow, {
+  ipcMain.handle('window:new', () => {
+    createWindow();
+    return { ok: true, count: windows.size };
+  });
+
+  ipcMain.handle('window:toggle-devtools', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (win && !win.isDestroyed()) {
+      win.webContents.toggleDevTools();
+      return { ok: true };
+    }
+    return { ok: false };
+  });
+
+  ipcMain.handle('debug:list', () => debugLogger.getEntries());
+  ipcMain.handle('debug:clear', () => {
+    debugLogger.clear();
+    return true;
+  });
+  ipcMain.on('debug:client-log', (_, entry) => {
+    if (!entry) return;
+    debugLogger.log(entry.level || 'INFO', entry.scope || 'renderer', entry.message || '', entry.meta || null);
+  });
+  ipcMain.handle('debug:open-dir', () => {
+    const dir = path.join(getUserDataDir(), 'logs');
+    fs.mkdirSync(dir, { recursive: true });
+    return shell.openPath(dir);
+  });
+
+  ipcMain.handle('dialog:browse-print-file', async (event, defaultPath) => {
+    const res = await dialog.showSaveDialog(getTargetWindow(BrowserWindow.fromWebContents(event.sender)), {
       title: '选择打印输出档案路径',
       defaultPath: defaultPath || 'ERP.xls',
       filters: [
@@ -138,8 +291,8 @@ function registerIpcHandlers() {
     return res.canceled ? null : res.filePath;
   });
 
-  ipcMain.handle('dialog:browse-program', async () => {
-    const res = await dialog.showOpenDialog(mainWindow, {
+  ipcMain.handle('dialog:browse-program', async (event) => {
+    const res = await dialog.showOpenDialog(getTargetWindow(BrowserWindow.fromWebContents(event.sender)), {
       title: '选择存档后要启动的程序',
       properties: ['openFile'],
       filters: [
@@ -159,13 +312,74 @@ function registerIpcHandlers() {
     return true;
   });
 
+  ipcMain.handle('printers:list', async (event) => {
+    const win = getTargetWindow(BrowserWindow.fromWebContents(event.sender));
+    if (!win) return [];
+    try {
+      const list = await win.webContents.getPrintersAsync();
+      debugLogger.info('printer', `已枚举系统打印机 ${list.length} 台`);
+      return list.map((p) => ({
+        name: p.name,
+        displayName: p.displayName || p.name,
+        description: p.description || '',
+        status: p.status,
+        isDefault: Boolean(p.isDefault),
+      }));
+    } catch (err) {
+      debugLogger.error('printer', `枚举系统打印机失败：${err.message}`);
+      throw err;
+    }
+  });
+
+  ipcMain.handle('printers:print-screen', async (_, { text, encoding = 'utf8', overrideSettings = null }) => {
+    const cfg = overrideSettings ? { ...vault.getSettings().printToFile, ...overrideSettings } : vault.getSettings().printToFile;
+    const rawBuffer = Buffer.from(String(text || ''), 'utf8');
+    debugLogger.info('printer', '发起手动打印屏幕', { mode: cfg.mode, bytes: rawBuffer.length });
+    const res = await dispatchPrintJob(rawBuffer, 'utf8', cfg, {
+      printTextFn: printTextWithHiddenWindow,
+    });
+    debugLogger.info('printer', `打印屏幕完成：${res.destination || res.filePath}`, res);
+    return res;
+  });
+
+  ipcMain.handle('printers:test', async (_, overrideSettings = null) => {
+    const cfg = overrideSettings ? { ...vault.getSettings().printToFile, ...overrideSettings } : vault.getSettings().printToFile;
+    const nowStr = new Date().toLocaleString('zh-CN');
+    const sample = [
+      '========================================',
+      '        StarTerm 打印机测试页           ',
+      '========================================',
+      `时间: ${nowStr}`,
+      `模式: ${cfg.mode || 'file'}`,
+      `版本: StarTerm v${app.getVersion()}`,
+      '中文对齐测试: 甲乙丙丁 1234567890 ABCD',
+      '----------------------------------------',
+      '如果您看到本页内容，说明打印机配置正常！',
+      '\f',
+    ].join('\r\n');
+    const rawBuffer = Buffer.from(sample, 'utf8');
+    debugLogger.info('printer', '发送测试打印页', {
+      mode: cfg.mode,
+      localPrinter: cfg.localPrinter,
+      networkHost: cfg.networkHost,
+      networkProtocol: cfg.networkProtocol,
+      networkPort: cfg.networkPort,
+      lprQueue: cfg.lprQueue,
+    });
+    const res = await dispatchPrintJob(rawBuffer, 'utf8', cfg, {
+      printTextFn: printTextWithHiddenWindow,
+    });
+    debugLogger.info('printer', `测试打印成功：${res.destination || res.filePath}`, res);
+    return res;
+  });
+
   ipcMain.handle('themes:list', () => ({
     ...DEFAULT_SCHEMES,
     ...customThemes,
   }));
 
-  ipcMain.handle('themes:import-ini', async () => {
-    const res = await dialog.showOpenDialog(mainWindow, {
+  ipcMain.handle('themes:import-ini', async (event) => {
+    const res = await dialog.showOpenDialog(getTargetWindow(BrowserWindow.fromWebContents(event.sender)), {
       title: '选择 NetTerm COLOR.INI 配色文件',
       filters: [
         { name: 'INI 配置文件', extensions: ['ini', 'INI'] },
@@ -186,10 +400,15 @@ function registerIpcHandlers() {
     };
   });
 
-  ipcMain.handle('terminal:connect', (_, payload) => {
+  ipcMain.handle('terminal:connect', (event, payload) => {
     if (vault.isLocked()) {
       throw new Error('客户端处于锁定状态，请先解锁主密码');
     }
+    const senderWin = BrowserWindow.fromWebContents(event.sender);
+    if (senderWin && payload.sessionId) {
+      sessionOwners.set(payload.sessionId, senderWin);
+    }
+
     let connectCfg = { ...payload };
     // 如果从电话簿连接，主进程直接解密凭据，不经过渲染层暴露密码
     if (payload.siteId) {
@@ -212,6 +431,18 @@ function registerIpcHandlers() {
         autoLoginScript: site.autoLoginScript,
       };
     }
+    debugLogger.net('ipc', `收到连接请求 [${payload.sessionId}]`, {
+      protocol: connectCfg.protocol,
+      host: connectCfg.host,
+      port: connectCfg.port,
+      username: connectCfg.username,
+      encoding: connectCfg.encoding,
+      termType: connectCfg.termType,
+      cols: connectCfg.cols,
+      rows: connectCfg.rows,
+      hasPassword: Boolean(connectCfg.password),
+      autoLogin: connectCfg.autoLogin !== false,
+    });
     terminalManager.connect(payload.sessionId, connectCfg);
     return { ok: true };
   });
@@ -226,12 +457,14 @@ function registerIpcHandlers() {
 
   ipcMain.handle('terminal:disconnect', (_, sessionId) => {
     terminalManager.disconnect(sessionId);
+    sessionOwners.delete(sessionId);
     return { ok: true };
   });
 
   ipcMain.handle('terminal:set-encoding', (_, { sessionId, encoding }) => {
     const res = terminalManager.setEncoding(sessionId, encoding);
     if (!res) return { ok: false };
+    debugLogger.info('terminal', `会话 [${sessionId}] 切换编码为 ${res.encoding}`);
     return { ok: true, encoding: res.encoding, replayedText: res.replayedText };
   });
 
@@ -243,18 +476,23 @@ function registerIpcHandlers() {
 }
 
 function createWindow() {
+  windowSeq += 1;
   const iconPath = path.join(__dirname, '../../assets/icon.png');
   const { workArea } = screen.getPrimaryDisplay();
   const winWidth = Math.min(1180, Math.max(760, Math.floor(workArea.width * 0.92)));
   const winHeight = Math.min(780, Math.max(540, Math.floor(workArea.height * 0.92)));
+  const offset = ((windows.size) % 6) * 28;
+  const x = Math.max(workArea.x, Math.floor(workArea.x + (workArea.width - winWidth) / 2) + offset);
+  const y = Math.max(workArea.y, Math.floor(workArea.y + (workArea.height - winHeight) / 2) + offset);
 
-  mainWindow = new BrowserWindow({
+  const win = new BrowserWindow({
+    x,
+    y,
     width: winWidth,
     height: winHeight,
     minWidth: 720,
     minHeight: 500,
-    center: true,
-    title: 'StarTerm',
+    title: windows.size > 0 ? `StarTerm (窗口 ${windowSeq})` : 'StarTerm',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     backgroundColor: '#d4d0c8',
     webPreferences: {
@@ -265,67 +503,121 @@ function createWindow() {
     },
   });
 
-  mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
-  mainWindow.on('closed', () => {
-    mainWindow = null;
+  windows.add(win);
+  debugLogger?.info('window', `已创建新窗口 #${windowSeq}（当前窗口数：${windows.size}）`);
+
+  win.loadFile(path.join(__dirname, '../renderer/index.html'));
+  win.webContents.on('render-process-gone', (_, details) => {
+    debugLogger?.error('window', `窗口渲染进程异常退出：${details.reason}`, details);
   });
+
+  win.on('closed', () => {
+    // 仅断开属于已关闭窗口的会话，不影响其他已打开窗口
+    for (const [sid, owner] of Array.from(sessionOwners.entries())) {
+      if (owner === win) {
+        terminalManager?.disconnect(sid);
+        sessionOwners.delete(sid);
+      }
+    }
+    windows.delete(win);
+    debugLogger?.info('window', `窗口已关闭（剩余窗口数：${windows.size}）`);
+  });
+
+  return win;
 }
 
-app.whenReady().then(() => {
-  const dataDir = getUserDataDir();
-  vault = new VaultManager(dataDir);
-  terminalManager = new TerminalManager({
-    logDir: path.join(dataDir, 'logs'),
-    getPrintSettings: () => vault.getSettings().printToFile,
-    onData: (sessionId, data) => sendToRenderer('terminal:data', { sessionId, data }),
-    onStatus: (sessionId, status, message) =>
-      sendToRenderer('terminal:status', { sessionId, status, message }),
-    onError: (sessionId, message) =>
-      sendToRenderer('terminal:error', { sessionId, message }),
-    onPrintSaved: (sessionId, result) => {
-      sendToRenderer('terminal:print-saved', { sessionId, ...result });
-      if (result.afterSave === 'launch' && result.launchProgram) {
-        try {
-          execFile(result.launchProgram, [result.filePath], { shell: false }, (err) => {
-            if (err) {
-              sendToRenderer('terminal:error', {
-                sessionId,
-                message: `启动指定程序失败：${err.message}`,
-              });
-            }
-          });
-        } catch (err) {
-          sendToRenderer('terminal:error', {
-            sessionId,
-            message: `启动指定程序失败：${err.message}`,
-          });
-        }
-      }
-    },
+// 启用单实例锁，并在再次点击软件启动时弹出全新独立窗口（实现安全多开，同时共享同一套本地保险箱防止文件竞争损坏）
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    debugLogger?.info('app', '检测到再次启动软件，已自动新开独立 StarTerm 窗口');
+    const win = createWindow();
+    if (win.isMinimized()) win.restore();
+    win.focus();
   });
 
-  // 尝试加载内置参考目录里的 COLOR.INI（如果存在）
-  const customIniPath = path.join(dataDir, 'COLOR.INI');
-  if (fs.existsSync(customIniPath)) {
-    customThemes = parseColorIni(fs.readFileSync(customIniPath, 'utf8'));
-  }
+  app.whenReady().then(() => {
+    const dataDir = getUserDataDir();
+    const logDir = path.join(dataDir, 'logs');
+    debugLogger = new DebugLogger({
+      logDir,
+      onEntry: (entry) => broadcastToWindows('debug:entry', entry),
+    });
+    debugLogger.info('app', `StarTerm v${app.getVersion()} 启动`, {
+      platform: process.platform,
+      arch: process.arch,
+      electron: process.versions.electron,
+      node: process.versions.node,
+      dataDir,
+    });
 
-  buildChineseMenu();
-  registerIpcHandlers();
-  createWindow();
+    vault = new VaultManager(dataDir);
+    terminalManager = new TerminalManager({
+      logDir,
+      getPrintSettings: () => vault.getSettings().printToFile,
+      onDebug: (level, scope, message, meta) => debugLogger.log(level, scope, message, meta),
+      printJobHandler: (rawBuffer, sessionEncoding, printCfg) =>
+        dispatchPrintJob(rawBuffer, sessionEncoding, printCfg, {
+          printTextFn: printTextWithHiddenWindow,
+        }),
+      onData: (sessionId, data) => sendToSessionOwner(sessionId, 'terminal:data', { sessionId, data }),
+      onStatus: (sessionId, status, message) => {
+        debugLogger.net('terminal', `[${sessionId}] 状态 -> ${status}: ${message}`);
+        sendToSessionOwner(sessionId, 'terminal:status', { sessionId, status, message });
+      },
+      onError: (sessionId, message) => {
+        debugLogger.error('terminal', `[${sessionId}] ${message}`);
+        sendToSessionOwner(sessionId, 'terminal:error', { sessionId, message });
+      },
+      onPrintSaved: (sessionId, result) => {
+        debugLogger.info('printer', `[${sessionId}] 透传打印任务已完成`, result);
+        sendToSessionOwner(sessionId, 'terminal:print-saved', { sessionId, ...result });
+        if (result.target === 'file' && result.afterSave === 'launch' && result.launchProgram) {
+          try {
+            execFile(result.launchProgram, [result.filePath], { shell: false }, (err) => {
+              if (err) {
+                debugLogger.error('printer', `启动指定程序失败：${err.message}`);
+                sendToSessionOwner(sessionId, 'terminal:error', {
+                  sessionId,
+                  message: `启动指定程序失败：${err.message}`,
+                });
+              }
+            });
+          } catch (err) {
+            debugLogger.error('printer', `启动指定程序失败：${err.message}`);
+            sendToSessionOwner(sessionId, 'terminal:error', {
+              sessionId,
+              message: `启动指定程序失败：${err.message}`,
+            });
+          }
+        }
+      },
+    });
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
+    const customIniPath = path.join(dataDir, 'COLOR.INI');
+    if (fs.existsSync(customIniPath)) {
+      customThemes = parseColorIni(fs.readFileSync(customIniPath, 'utf8'));
+    }
+
+    buildChineseMenu();
+    registerIpcHandlers();
+    createWindow();
+
+    app.on('activate', () => {
+      if (windows.size === 0) {
+        createWindow();
+      }
+    });
+  });
+
+  app.on('window-all-closed', () => {
+    if (terminalManager) {
+      terminalManager.disconnectAll();
+    }
+    if (process.platform !== 'darwin') {
+      app.quit();
     }
   });
-});
-
-app.on('window-all-closed', () => {
-  if (terminalManager) {
-    terminalManager.disconnectAll();
-  }
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
-});
+}

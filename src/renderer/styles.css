@@ -565,6 +565,100 @@ body {
   margin-bottom: 6px;
 }
 
+.nt-btn-xs {
+  padding: 1px 6px;
+  font-size: 11px;
+  min-height: 20px;
+}
+
+.debug-panel {
+  display: flex;
+  flex-direction: column;
+  height: 175px;
+  min-height: 120px;
+  background: #0f172a;
+  color: #e2e8f0;
+  border-top: 2px solid #475569;
+  font-family: Consolas, "NSimSun", monospace;
+  font-size: 12px;
+}
+
+.debug-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: #1e293b;
+  border-bottom: 1px solid #334155;
+  font-size: 12px;
+}
+
+.debug-count {
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.debug-log-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 8px;
+  line-height: 1.45;
+}
+
+.debug-entry {
+  white-space: pre-wrap;
+  word-break: break-all;
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.12);
+  padding: 1px 0;
+}
+
+.debug-entry.level-ERROR {
+  color: #fca5a5;
+}
+
+.debug-entry.level-WARN {
+  color: #fcd34d;
+}
+
+.debug-entry.level-NET {
+  color: #7dd3fc;
+}
+
+.debug-entry.level-INFO {
+  color: #cbd5e1;
+}
+
+.print-mode-tabs {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.print-inline-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.print-transcode-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 12px;
+}
+
+.form-field-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.form-field-inline .nt-input,
+.form-field-inline .nt-select {
+  flex: 1;
+  min-width: 0;
+}
+
 .hint-text {
   margin: 0 0 10px 0;
   font-size: 12px;
