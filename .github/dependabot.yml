@@ -1,0 +1,15 @@
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    ignore:
+      # 由 electron-builder 上游锁定的构建期子依赖，独立跨版本升级会导致依赖冲突
+      - dependency-name: "tar"
+      - dependency-name: "glob"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

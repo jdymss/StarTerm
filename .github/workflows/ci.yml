@@ -1,0 +1,42 @@
+name: CI 测试与预打包校验
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: 单元测试、语法检查与打包预检
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v7
+
+      - name: 配置 Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: 安装依赖
+        run: npm install --no-audit --no-fund
+
+      - name: 运行单元测试与语法校验
+        run: |
+          npm test
+          node -c src/main/main.js
+          node -c src/main/preload.js
+          node -c src/main/terminalManager.js
+          node -c src/main/vault.js
+          node -c src/renderer/app.js
+
+      - name: 预检 Electron 打包目录（验证版本与资源兼容）
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder --linux dir --publish never --config.npmRebuild=false
