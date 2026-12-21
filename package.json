@@ -1,7 +1,7 @@
 {
   "name": "starterm",
-  "version": "1.0.8",
-  "description": "StarTerm 跨平台桌面终端客户端（支持 SSH / Telnet、BIG5/GBK/UTF-8 编码、VT200 仿真与 F1-F20/PF1-PF4 功能键条）",
+  "version": "1.0.9",
+  "description": "",
   "main": "src/main/main.js",
   "repository": {
     "type": "git",
@@ -23,7 +23,6 @@
     "terminal",
     "electron"
   ],
-  "author": "jdymss",
   "license": "MIT",
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",
@@ -38,6 +37,7 @@
   "build": {
     "appId": "com.jdymss.starterm",
     "productName": "StarTerm",
+    "copyright": "",
     "directories": {
       "output": "dist"
     },

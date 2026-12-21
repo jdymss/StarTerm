@@ -571,6 +571,26 @@ body {
   min-height: 20px;
 }
 
+.password-input-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+}
+
+.password-input-wrap .nt-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.nt-btn-eye {
+  padding: 0 8px;
+  min-width: 34px;
+  font-size: 13px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
 .debug-panel {
   display: flex;
   flex-direction: column;

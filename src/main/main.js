@@ -187,8 +187,7 @@ function buildChineseMenu() {
               type: 'info',
               title: '关于 StarTerm',
               message: `StarTerm v${app.getVersion()}`,
-              detail:
-                '致敬经典终端工具 NetTerm 5.4.0.2 / TCP-Pro PN300。\n支持 SSH2 / Telnet 多窗口与多标签终端、电话簿加密存储、COLOR.INI 配色方案、本地与网络打印机（RAW 9100 / LPR 515）及实时 Debug 调试日志。',
+              detail: 'StarTerm',
             });
           },
         },

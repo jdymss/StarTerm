@@ -1209,6 +1209,20 @@
     }
   }
 
+  // 密码框明文/密文切换按钮
+  document.querySelectorAll('[data-toggle-password]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const targetId = btn.dataset.togglePassword;
+      const input = $(targetId);
+      if (!input) return;
+      const showing = input.type === 'text';
+      input.type = showing ? 'password' : 'text';
+      btn.textContent = showing ? '👁' : '🙈';
+      btn.title = showing ? '显示密码' : '隐藏密码';
+      input.focus();
+    });
+  });
+
   // 实时 Debug 调试面板
   function appendDebugEntry(entry) {
     if (!entry) return;
