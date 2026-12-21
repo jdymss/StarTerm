@@ -3,6 +3,33 @@
 (() => {
   const api = window.nettermAPI;
 
+  const VT200_DEFAULT_MACROS = [
+    { key: 'F1', label: 'F1', command: '\\e[11~' },
+    { key: 'F2', label: 'F2', command: '\\e[12~' },
+    { key: 'F3', label: 'F3', command: '\\e[13~' },
+    { key: 'F4', label: 'F4', command: '\\e[14~' },
+    { key: 'F5', label: 'F5', command: '\\e[15~' },
+    { key: 'F6', label: 'F6', command: '\\e[17~' },
+    { key: 'F7', label: 'F7', command: '\\e[18~' },
+    { key: 'F8', label: 'F8', command: '\\e[19~' },
+    { key: 'F9', label: 'F9', command: '\\e[20~' },
+    { key: 'F10', label: 'F10', command: '\\e[21~' },
+    { key: 'F11', label: 'F11', command: '\\e[23~' },
+    { key: 'F12', label: 'F12', command: '\\e[24~' },
+    { key: 'F13', label: 'F13', command: '\\e[25~' },
+    { key: 'F14', label: 'F14', command: '\\e[26~' },
+    { key: 'F15', label: 'F15', command: '\\e[28~' },
+    { key: 'F16', label: 'F16', command: '\\e[29~' },
+    { key: 'F17', label: 'F17', command: '\\e[31~' },
+    { key: 'F18', label: 'F18', command: '\\e[32~' },
+    { key: 'F19', label: 'F19', command: '\\e[33~' },
+    { key: 'F20', label: 'F20', command: '\\e[34~' },
+    { key: 'PF1', label: 'PF1', command: '\\eOP' },
+    { key: 'PF2', label: 'PF2', command: '\\eOQ' },
+    { key: 'PF3', label: 'PF3', command: '\\eOR' },
+    { key: 'PF4', label: 'PF4', command: '\\eOS' },
+  ];
+
   const state = {
     themes: {},
     settings: {},
@@ -15,7 +42,6 @@
     hasMasterPassword: false,
   };
 
-  // DOM 快捷引用
   const $ = (id) => document.getElementById(id);
 
   function formatDuration(ms) {
@@ -31,15 +57,19 @@
     if (!session) {
       $('status-message').textContent = '就绪 - 请通过“电话簿”或“快速连接”建立会话';
       $('status-protocol').textContent = '协议: --';
+      $('status-encoding').textContent = `编码: ${(state.settings.encoding || 'utf8').toUpperCase()}`;
       $('status-size').textContent = '80 × 24';
       $('status-log').textContent = '日志: 关闭';
       $('status-timer').textContent = '00:00:00';
       $('btn-log').classList.remove('active');
+      $('encoding-select').value = state.settings.encoding || 'utf8';
       return;
     }
 
     $('status-message').textContent = session.statusMessage || session.title;
     $('status-protocol').textContent = `协议: ${session.protocol.toUpperCase()}`;
+    $('status-encoding').textContent = `编码: ${(session.encoding || 'utf8').toUpperCase()}`;
+    $('encoding-select').value = session.encoding || 'utf8';
     $('status-size').textContent = `${session.term.cols} × ${session.term.rows}`;
     $('status-log').textContent = session.logging ? '日志: 录制中' : '日志: 关闭';
     $('btn-log').classList.toggle('active', Boolean(session.logging));
@@ -99,17 +129,21 @@
     }
   }
 
-  function renderMacroBar() {
-    const bar = $('macro-bar');
-    bar.innerHTML = '';
+  function renderFnStrip() {
+    const strip = $('fn-strip');
+    const show = state.settings.showFunctionBar !== false;
+    strip.classList.toggle('hidden', !show);
+    strip.innerHTML = '';
+    if (!show) return;
+
     state.macros.forEach((m) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'macro-btn';
-      btn.title = `${m.key}: ${m.command}`;
-      btn.innerHTML = `<span class="macro-key">${m.key}</span><span class="macro-label">${escapeHtml(m.label)}</span>`;
+      btn.className = 'fn-key-btn';
+      btn.textContent = m.label && m.label !== m.key ? `${m.key}:${m.label}` : m.key;
+      btn.title = `${m.key} (${m.label || m.key}) -> ${m.command}`;
       btn.addEventListener('click', () => triggerMacro(m));
-      bar.appendChild(btn);
+      strip.appendChild(btn);
     });
   }
 
@@ -216,11 +250,13 @@
     term.open(pane);
     fitAddon.fit();
 
+    const encoding = connectPayload.encoding || state.settings.encoding || 'utf8';
     const session = {
       id: sessionId,
       title: title || `${connectPayload.host}:${connectPayload.port}`,
       protocol: connectPayload.protocol || 'ssh',
-      connectPayload: { ...connectPayload },
+      encoding,
+      connectPayload: { ...connectPayload, encoding },
       term,
       fitAddon,
       pane,
@@ -254,7 +290,8 @@
         sessionId,
         cols: term.cols,
         rows: term.rows,
-        termType: connectPayload.termType || state.settings.termType || 'xterm-256color',
+        encoding,
+        termType: connectPayload.termType || state.settings.termType || 'vt200',
       });
     } catch (err) {
       term.writeln(`\r\n\x1b[31m[错误] ${err.message}\x1b[0m`);
@@ -264,6 +301,24 @@
       updateStatusBar();
     }
   }
+
+  // 工具栏编码实时切换
+  $('encoding-select').addEventListener('change', async () => {
+    const enc = $('encoding-select').value;
+    const session = state.sessions.get(state.activeSessionId);
+    if (session) {
+      const res = await api.setSessionEncoding(session.id, enc);
+      if (res.ok) {
+        session.encoding = res.encoding;
+        session.connectPayload.encoding = res.encoding;
+        session.term.writeln(`\r\n\x1b[36m[StarTerm] 字符编码已切换为：${res.encoding.toUpperCase()}\x1b[0m`);
+        updateStatusBar();
+      }
+    } else {
+      state.settings = await api.saveSettings({ encoding: enc });
+      updateStatusBar();
+    }
+  });
 
   // 电话簿逻辑
   async function loadSites() {
@@ -303,12 +358,15 @@
       li.className = `site-item${site.id === state.selectedSiteId ? ' selected' : ''}`;
       li.innerHTML = `
         <div class="site-item-title">[${escapeHtml(site.group)}] ${escapeHtml(site.name)}</div>
-        <div class="site-item-sub">${site.protocol.toUpperCase()} · ${escapeHtml(site.username || '匿名')}@${escapeHtml(site.host)}:${site.port}</div>
+        <div class="site-item-sub">${site.protocol.toUpperCase()} · ${(site.encoding || 'utf8').toUpperCase()} · ${escapeHtml(site.host)}:${site.port}</div>
       `;
       li.addEventListener('click', () => fillSiteForm(site));
       li.addEventListener('dblclick', () => {
         closeAllModals();
-        createAndConnectSession({ siteId: site.id, protocol: site.protocol }, site.name);
+        createAndConnectSession(
+          { siteId: site.id, protocol: site.protocol, encoding: site.encoding || 'utf8' },
+          site.name
+        );
       });
       listEl.appendChild(li);
     }
@@ -327,6 +385,7 @@
     $('site-password').value = '';
     $('site-privatekey').value = '';
     $('site-termtype').value = site ? site.termType : 'xterm-256color';
+    $('site-encoding').value = site ? (site.encoding || 'utf8') : 'utf8';
     $('site-autologin').value = site ? site.autoLoginScript : '';
     $('site-password-label').textContent = site && site.hasPassword
       ? '密码（已加密保存，留空则保留原密码）'
@@ -347,6 +406,9 @@
     const proto = $('site-protocol').value;
     if (!$('site-id').value) {
       $('site-port').value = proto === 'telnet' ? 23 : 22;
+      if (proto === 'telnet') {
+        $('site-termtype').value = 'vt200';
+      }
     }
     toggleSiteFormFields();
   });
@@ -368,6 +430,7 @@
       password: $('site-password').value,
       privateKey: $('site-privatekey').value,
       termType: $('site-termtype').value,
+      encoding: $('site-encoding').value,
       autoLoginScript: $('site-autologin').value,
     });
     await loadSites();
@@ -388,12 +451,15 @@
       const site = state.sites.find((s) => s.id === id);
       closeAllModals();
       createAndConnectSession(
-        { siteId: id, protocol: site ? site.protocol : $('site-protocol').value },
+        {
+          siteId: id,
+          protocol: site ? site.protocol : $('site-protocol').value,
+          encoding: site ? (site.encoding || 'utf8') : $('site-encoding').value,
+        },
         site ? site.name : $('site-host').value
       );
       return;
     }
-    // 未保存直接测试连接
     const host = $('site-host').value.trim();
     if (!host) return;
     closeAllModals();
@@ -407,6 +473,7 @@
         password: $('site-password').value,
         privateKey: $('site-privatekey').value,
         termType: $('site-termtype').value,
+        encoding: $('site-encoding').value,
         autoLoginScript: $('site-autologin').value,
       },
       $('site-name').value.trim() || host
@@ -417,6 +484,9 @@
   $('quick-protocol').addEventListener('change', () => {
     const isTelnet = $('quick-protocol').value === 'telnet';
     $('quick-port').value = isTelnet ? 23 : 22;
+    if (isTelnet) {
+      $('quick-termtype').value = 'vt200';
+    }
     $('quick-telnet-warn').classList.toggle('hidden', !isTelnet);
   });
 
@@ -428,27 +498,46 @@
     const port = Number($('quick-port').value) || (protocol === 'telnet' ? 23 : 22);
     const username = $('quick-username').value.trim();
     const password = $('quick-password').value;
+    const termType = $('quick-termtype').value;
+    const encoding = $('quick-encoding').value;
     $('quick-password').value = '';
     closeAllModals();
-    createAndConnectSession({ protocol, host, port, username, password }, `${host}:${port}`);
+    createAndConnectSession(
+      { protocol, host, port, username, password, termType, encoding },
+      `${host}:${port}`
+    );
   });
 
   // 功能键编辑器
-  function openMacrosModal() {
+  function renderMacroEditorRows(listData) {
     const list = $('macros-editor-list');
     list.innerHTML = '';
-    state.macros.forEach((m, idx) => {
+    listData.forEach((m, idx) => {
       const row = document.createElement('div');
       row.className = 'macro-edit-row';
       row.innerHTML = `
         <strong>${m.key}</strong>
-        <input type="text" class="nt-input macro-edit-label" data-idx="${idx}" value="${escapeHtml(m.label)}" placeholder="按钮名" />
-        <input type="text" class="nt-input macro-edit-cmd" data-idx="${idx}" value="${escapeHtml(m.command)}" placeholder="指令如 ls\\r" />
+        <input type="text" class="nt-input macro-edit-label" data-idx="${idx}" value="${escapeHtml(m.label)}" placeholder="备注" />
+        <input type="text" class="nt-input macro-edit-cmd" data-idx="${idx}" value="${escapeHtml(m.command)}" placeholder="如 \\eOP 或 ls\\r" />
+        <button type="button" class="nt-btn macro-send-btn" data-idx="${idx}" title="立即发送到当前终端">发送</button>
       `;
+      row.querySelector('.macro-send-btn').addEventListener('click', () => {
+        const cmd = row.querySelector('.macro-edit-cmd').value;
+        triggerMacro({ key: m.key, command: cmd });
+        closeAllModals();
+      });
       list.appendChild(row);
     });
+  }
+
+  function openMacrosModal() {
+    renderMacroEditorRows(state.macros);
     showModal('modal-macros');
   }
+
+  $('btn-reset-macros').addEventListener('click', () => {
+    renderMacroEditorRows(VT200_DEFAULT_MACROS);
+  });
 
   $('macros-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -460,7 +549,7 @@
       command: cmds[idx].value,
     }));
     state.macros = await api.saveMacros(updated);
-    renderMacroBar();
+    renderFnStrip();
     closeAllModals();
   });
 
@@ -469,7 +558,9 @@
     $('set-fontfamily').value = state.settings.fontFamily || '';
     $('set-fontsize').value = state.settings.fontSize || 15;
     $('set-scrollback').value = state.settings.scrollback || 5000;
-    $('set-termtype').value = state.settings.termType || 'xterm-256color';
+    $('set-termtype').value = state.settings.termType || 'vt200';
+    $('set-encoding').value = state.settings.encoding || 'utf8';
+    $('set-show-fnbar').checked = state.settings.showFunctionBar !== false;
     showModal('modal-settings');
   }
 
@@ -480,8 +571,12 @@
       fontSize: Number($('set-fontsize').value) || 15,
       scrollback: Number($('set-scrollback').value) || 5000,
       termType: $('set-termtype').value,
+      encoding: $('set-encoding').value,
+      showFunctionBar: $('set-show-fnbar').checked,
     });
+    renderFnStrip();
     applyThemeToSessions(state.settings.theme);
+    updateStatusBar();
     closeAllModals();
   });
 
@@ -558,6 +653,7 @@
         showModal('modal-directory');
         break;
       case 'quick-connect':
+        $('quick-encoding').value = state.settings.encoding || 'utf8';
         showModal('modal-quick');
         setTimeout(() => $('quick-host').focus(), 30);
         break;
@@ -607,6 +703,18 @@
       case 'open-macros':
         openMacrosModal();
         break;
+      case 'toggle-function-bar':
+        state.settings = await api.saveSettings({
+          showFunctionBar: !(state.settings.showFunctionBar !== false),
+        });
+        renderFnStrip();
+        if (active) {
+          setTimeout(() => {
+            active.fitAddon.fit();
+            api.resizeSession(active.id, active.term.cols, active.term.rows);
+          }, 20);
+        }
+        break;
       case 'open-settings':
         openSettingsModal();
         break;
@@ -644,10 +752,9 @@
   $('btn-settings').addEventListener('click', () => handleAction('open-settings'));
   $('btn-lock').addEventListener('click', () => handleAction('lock-vault'));
 
-  // 键盘快捷键（F1-F12 功能键支持）
   window.addEventListener('keydown', (e) => {
     if (!$('lock-overlay').classList.contains('hidden')) return;
-    if (e.key.startsWith('F') && /^F([1-9]|1[0-2])$/.test(e.key)) {
+    if (e.key.startsWith('F') && /^F([1-9]|1[0-9]|20)$/.test(e.key)) {
       const idx = Number(e.key.slice(1)) - 1;
       if (state.macros[idx] && state.activeSessionId && $('modal-backdrop').classList.contains('hidden')) {
         e.preventDefault();
@@ -656,7 +763,6 @@
     }
   });
 
-  // 主进程事件监听
   api.onTerminalData(({ sessionId, data }) => {
     const session = state.sessions.get(sessionId);
     if (session) session.term.write(data);
@@ -686,7 +792,6 @@
 
   api.onMenuAction((action) => handleAction(action));
 
-  // 初始化应用
   async function init() {
     const vaultStatus = await api.getVaultStatus();
     state.hasMasterPassword = vaultStatus.hasMasterPassword;
@@ -695,7 +800,8 @@
     state.macros = await api.getMacros();
 
     renderThemeSelect();
-    renderMacroBar();
+    renderFnStrip();
+    updateStatusBar();
 
     if (vaultStatus.isLocked) {
       showLockOverlay();

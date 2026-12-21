@@ -12,18 +12,30 @@ const path = require('path');
  */
 
 const DEFAULT_MACROS = [
-  { key: 'F1', label: '清屏', command: 'clear\\r' },
-  { key: 'F2', label: '目录列表', command: 'ls -la\\r' },
-  { key: 'F3', label: '系统负载', command: 'top -b -n 1 | head -n 20\\r' },
-  { key: 'F4', label: '磁盘空间', command: 'df -h\\r' },
-  { key: 'F5', label: '内存状态', command: 'free -h\\r' },
-  { key: 'F6', label: '网络端口', command: 'ss -tulnp\\r' },
-  { key: 'F7', label: '当前路径', command: 'pwd\\r' },
-  { key: 'F8', label: '系统版本', command: 'uname -a\\r' },
-  { key: 'F9', label: '中断 ^C', command: '^C' },
-  { key: 'F10', label: '退出会话', command: 'exit\\r' },
-  { key: 'F11', label: '历史命令', command: 'history | tail -n 25\\r' },
-  { key: 'F12', label: 'whoami', command: 'whoami && id\\r' },
+  { key: 'F1', label: 'F1', command: '\\e[11~' },
+  { key: 'F2', label: 'F2', command: '\\e[12~' },
+  { key: 'F3', label: 'F3', command: '\\e[13~' },
+  { key: 'F4', label: 'F4', command: '\\e[14~' },
+  { key: 'F5', label: 'F5', command: '\\e[15~' },
+  { key: 'F6', label: 'F6', command: '\\e[17~' },
+  { key: 'F7', label: 'F7', command: '\\e[18~' },
+  { key: 'F8', label: 'F8', command: '\\e[19~' },
+  { key: 'F9', label: 'F9', command: '\\e[20~' },
+  { key: 'F10', label: 'F10', command: '\\e[21~' },
+  { key: 'F11', label: 'F11', command: '\\e[23~' },
+  { key: 'F12', label: 'F12', command: '\\e[24~' },
+  { key: 'F13', label: 'F13', command: '\\e[25~' },
+  { key: 'F14', label: 'F14', command: '\\e[26~' },
+  { key: 'F15', label: 'F15', command: '\\e[28~' },
+  { key: 'F16', label: 'F16', command: '\\e[29~' },
+  { key: 'F17', label: 'F17', command: '\\e[31~' },
+  { key: 'F18', label: 'F18', command: '\\e[32~' },
+  { key: 'F19', label: 'F19', command: '\\e[33~' },
+  { key: 'F20', label: 'F20', command: '\\e[34~' },
+  { key: 'PF1', label: 'PF1', command: '\\eOP' },
+  { key: 'PF2', label: 'PF2', command: '\\eOQ' },
+  { key: 'PF3', label: 'PF3', command: '\\eOR' },
+  { key: 'PF4', label: 'PF4', command: '\\eOS' },
 ];
 
 const DEFAULT_SETTINGS = {
@@ -31,7 +43,9 @@ const DEFAULT_SETTINGS = {
   fontFamily: 'Consolas, "Courier New", "Microsoft YaHei Mono", monospace',
   fontSize: 15,
   scrollback: 5000,
-  termType: 'xterm-256color',
+  termType: 'vt200',
+  encoding: 'utf8',
+  showFunctionBar: true,
   bellSound: false,
   autoLockMinutes: 0,
 };
@@ -65,8 +79,9 @@ class VaultManager {
 
     const raw = fs.readFileSync(this.vaultPath, 'utf8');
     this.state = JSON.parse(raw);
-    if (!Array.isArray(this.state.macros) || this.state.macros.length === 0) {
-      this.state.macros = DEFAULT_MACROS;
+    if (!Array.isArray(this.state.macros) || this.state.macros.length < DEFAULT_MACROS.length) {
+      const byKey = new Map((this.state.macros || []).map((m) => [m.key, m]));
+      this.state.macros = DEFAULT_MACROS.map((def) => byKey.get(def.key) || def);
     }
     this.state.settings = { ...DEFAULT_SETTINGS, ...(this.state.settings || {}) };
   }
@@ -212,7 +227,8 @@ class VaultManager {
       port: Number.parseInt(site.port, 10) || (site.protocol === 'telnet' ? 23 : 22),
       username: String(site.username || '').trim(),
       authType: site.authType === 'privateKey' ? 'privateKey' : 'password',
-      termType: String(site.termType || 'xterm-256color').trim(),
+      termType: String(site.termType || (site.protocol === 'telnet' ? 'vt200' : 'xterm-256color')).trim(),
+      encoding: String(site.encoding || 'utf8').trim().toLowerCase(),
       autoLoginScript: String(site.autoLoginScript || ''),
       encryptedPassword: site.password ? this._encryptText(site.password) : null,
       encryptedPrivateKey: site.privateKey ? this._encryptText(site.privateKey) : null,
@@ -235,6 +251,7 @@ class VaultManager {
         username: item.username,
         authType: item.authType,
         termType: item.termType || 'xterm-256color',
+        encoding: item.encoding || 'utf8',
         autoLoginScript: item.autoLoginScript || '',
         hasPassword: Boolean(item.encryptedPassword),
         hasPrivateKey: Boolean(item.encryptedPrivateKey),
@@ -304,6 +321,7 @@ class VaultManager {
       username: record.username,
       authType: record.authType,
       termType: record.termType,
+      encoding: record.encoding,
       autoLoginScript: record.autoLoginScript,
       hasPassword: Boolean(record.encryptedPassword),
       hasPrivateKey: Boolean(record.encryptedPrivateKey),
@@ -332,9 +350,9 @@ class VaultManager {
     if (!Array.isArray(macros)) {
       throw new Error('功能键配置格式无效');
     }
-    this.state.macros = macros.slice(0, 12).map((m, idx) => ({
-      key: `F${idx + 1}`,
-      label: String(m.label || `F${idx + 1}`).slice(0, 20),
+    this.state.macros = macros.slice(0, DEFAULT_MACROS.length).map((m, idx) => ({
+      key: DEFAULT_MACROS[idx] ? DEFAULT_MACROS[idx].key : `F${idx + 1}`,
+      label: String(m.label || (DEFAULT_MACROS[idx] ? DEFAULT_MACROS[idx].key : `F${idx + 1}`)).slice(0, 20),
       command: String(m.command || ''),
     }));
     this._saveRaw();

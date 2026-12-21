@@ -3,12 +3,14 @@
 const net = require('net');
 const fs = require('fs');
 const path = require('path');
+const iconv = require('iconv-lite');
 const { Client: SSHClient } = require('ssh2');
 
 /**
- * 终端会话管理与协议引擎（支持 SSH2 与 Telnet）
- * - SSH2：基于 ssh2 建立交互式 PTY Shell，支持窗口尺寸动态调整
- * - Telnet：基于原生 net.Socket，完整处理 IAC 选项协商（NAWS 窗口尺寸、TERMINAL-TYPE、ECHO/SGA）
+ * 终端会话管理与协议引擎（支持 SSH2 与 Telnet，支持多字符集流式转码）
+ * - SSH2：基于 ssh2 建立交互式 PTY Shell，支持窗口尺寸动态调整与字符编码转换
+ * - Telnet：基于原生 net.Socket，完整处理 IAC 选项协商（BINARY、ECHO、SGA、NAWS、TERMINAL-TYPE）
+ * - 编码支持：UTF-8、BIG5（繁体大五码）、GBK、GB18030、ISO-8859-1（支持跨 TCP 分片流式解码）
  */
 
 const TELNET = {
@@ -19,14 +21,33 @@ const TELNET = {
   WILL: 251,
   SB: 250,
   SE: 240,
+  OPT_BINARY: 0,
   OPT_ECHO: 1,
   OPT_SGA: 3,
   OPT_TTYPE: 24,
   OPT_NAWS: 31,
 };
 
+const SUPPORTED_ENCODINGS = [
+  { value: 'utf8', label: 'UTF-8' },
+  { value: 'big5', label: 'BIG5 (繁体中文)' },
+  { value: 'gbk', label: 'GBK (简体中文)' },
+  { value: 'gb18030', label: 'GB18030' },
+  { value: 'latin1', label: 'ISO-8859-1' },
+];
+
+function normalizeEncoding(encoding) {
+  const raw = String(encoding || 'utf8').trim().toLowerCase();
+  if (raw === 'utf-8' || raw === 'utf8') return 'utf8';
+  if (raw === 'big5' || raw === 'big5-hkscs' || raw === 'cp950') return 'big5';
+  if (raw === 'gbk' || raw === 'gb2312' || raw === 'cp936') return 'gbk';
+  if (raw === 'gb18030') return 'gb18030';
+  if (raw === 'latin1' || raw === 'iso-8859-1' || raw === 'ascii') return 'latin1';
+  return iconv.encodingExists(raw) ? raw : 'utf8';
+}
+
 /**
- * 将用户配置的功能键指令（如 "ls -la\\r" 或 "^C"）转换为真实终端字节
+ * 将用户配置的功能键指令（如 "\\eOP"、"ls -la\\r" 或 "^C"）转换为真实终端字节
  */
 function expandMacroCommand(command) {
   if (!command) return '';
@@ -45,10 +66,10 @@ function expandMacroCommand(command) {
 }
 
 /**
- * 解析 Telnet 字节流中的 IAC 控制指令并返回纯终端显示数据 + 应答包
+ * 解析 Telnet 字节流中的 IAC 控制指令并返回纯终端显示字节流 + 应答包
  */
 function parseTelnetStream(chunk, options = {}) {
-  const termType = options.termType || 'xterm-256color';
+  const termType = options.termType || 'vt200';
   const cols = options.cols || 80;
   const rows = options.rows || 24;
 
@@ -86,7 +107,7 @@ function parseTelnetStream(chunk, options = {}) {
       const opt = chunk[i + 2];
       // 服务器请求 TERMINAL-TYPE (SEND = 1)
       if (opt === TELNET.OPT_TTYPE && chunk[i + 3] === 1) {
-        const ttBuf = Buffer.from(termType, 'ascii');
+        const ttBuf = Buffer.from(termType.toUpperCase(), 'ascii');
         replies.push(
           Buffer.concat([
             Buffer.from([TELNET.IAC, TELNET.SB, TELNET.OPT_TTYPE, 0]),
@@ -104,7 +125,12 @@ function parseTelnetStream(chunk, options = {}) {
       const opt = chunk[i + 2];
 
       if (cmd === TELNET.DO) {
-        if (opt === TELNET.OPT_TTYPE || opt === TELNET.OPT_NAWS || opt === TELNET.OPT_SGA) {
+        if (
+          opt === TELNET.OPT_BINARY ||
+          opt === TELNET.OPT_TTYPE ||
+          opt === TELNET.OPT_NAWS ||
+          opt === TELNET.OPT_SGA
+        ) {
           replies.push(Buffer.from([TELNET.IAC, TELNET.WILL, opt]));
           if (opt === TELNET.OPT_NAWS) {
             const naws = Buffer.alloc(9);
@@ -121,7 +147,7 @@ function parseTelnetStream(chunk, options = {}) {
           replies.push(Buffer.from([TELNET.IAC, TELNET.WONT, opt]));
         }
       } else if (cmd === TELNET.WILL) {
-        if (opt === TELNET.OPT_ECHO || opt === TELNET.OPT_SGA) {
+        if (opt === TELNET.OPT_BINARY || opt === TELNET.OPT_ECHO || opt === TELNET.OPT_SGA) {
           replies.push(Buffer.from([TELNET.IAC, TELNET.DO, opt]));
         } else {
           replies.push(Buffer.from([TELNET.IAC, TELNET.DONT, opt]));
@@ -157,12 +183,34 @@ class TerminalManager {
     const protocol = config.protocol === 'telnet' ? 'telnet' : 'ssh';
     const cols = Number.parseInt(config.cols, 10) || 80;
     const rows = Number.parseInt(config.rows, 10) || 24;
-    const termType = config.termType || 'xterm-256color';
+    const termType = config.termType || (protocol === 'telnet' ? 'vt200' : 'xterm-256color');
+    const encoding = normalizeEncoding(config.encoding || 'utf8');
 
     if (protocol === 'telnet') {
-      return this._connectTelnet(sessionId, { ...config, cols, rows, termType });
+      return this._connectTelnet(sessionId, { ...config, cols, rows, termType, encoding });
     }
-    return this._connectSsh(sessionId, { ...config, cols, rows, termType });
+    return this._connectSsh(sessionId, { ...config, cols, rows, termType, encoding });
+  }
+
+  _decodeChunk(session, buf) {
+    if (!buf || buf.length === 0) return '';
+    return session.decoder.write(buf);
+  }
+
+  _encodeInput(session, text) {
+    if (!text) return Buffer.alloc(0);
+    if (session.encoding === 'utf8') {
+      return Buffer.from(text, 'utf8');
+    }
+    return iconv.encode(text, session.encoding);
+  }
+
+  setEncoding(sessionId, encoding) {
+    const session = this.sessions.get(sessionId);
+    if (!session) return null;
+    session.encoding = normalizeEncoding(encoding);
+    session.decoder = iconv.getDecoder(session.encoding);
+    return session.encoding;
   }
 
   _connectSsh(sessionId, cfg) {
@@ -175,6 +223,8 @@ class TerminalManager {
       cols: cfg.cols,
       rows: cfg.rows,
       termType: cfg.termType,
+      encoding: cfg.encoding,
+      decoder: iconv.getDecoder(cfg.encoding),
       conn,
       stream: null,
       logStream: null,
@@ -196,18 +246,27 @@ class TerminalManager {
           this.onStatus(sessionId, 'connected', `已连接 SSH (${cfg.username || ''}@${cfg.host})`);
 
           stream.on('data', (chunk) => {
-            const text = chunk.toString('utf8');
-            this._writeLog(session, text);
-            this.onData(sessionId, text);
+            const text = this._decodeChunk(session, chunk);
+            if (text) {
+              this._writeLog(session, text);
+              this.onData(sessionId, text);
+            }
           });
 
           stream.stderr.on('data', (chunk) => {
-            const text = chunk.toString('utf8');
-            this._writeLog(session, text);
-            this.onData(sessionId, text);
+            const text = this._decodeChunk(session, chunk);
+            if (text) {
+              this._writeLog(session, text);
+              this.onData(sessionId, text);
+            }
           });
 
           stream.on('close', () => {
+            const tail = session.decoder.end();
+            if (tail) {
+              this._writeLog(session, tail);
+              this.onData(sessionId, tail);
+            }
             this.onStatus(sessionId, 'disconnected', 'SSH 会话已关闭');
             this.disconnect(sessionId);
           });
@@ -258,6 +317,8 @@ class TerminalManager {
       cols: cfg.cols,
       rows: cfg.rows,
       termType: cfg.termType,
+      encoding: cfg.encoding,
+      decoder: iconv.getDecoder(cfg.encoding),
       socket,
       logStream: null,
       closed: false,
@@ -272,13 +333,13 @@ class TerminalManager {
       this.onStatus(
         sessionId,
         'connected',
-        `已连接 Telnet (${cfg.host}:${session.port}，注意：Telnet 为明文协议)`
+        `已连接 Telnet (${cfg.host}:${session.port} · ${session.encoding.toUpperCase()} · 明文协议)`
       );
       if (cfg.autoLoginScript) {
         const scriptData = expandMacroCommand(cfg.autoLoginScript);
         setTimeout(() => {
           if (!session.closed) {
-            socket.write(scriptData);
+            socket.write(this._encodeInput(session, scriptData));
           }
         }, 400);
       }
@@ -294,9 +355,11 @@ class TerminalManager {
         socket.write(reply);
       }
       if (output.length > 0) {
-        const text = output.toString('utf8');
-        this._writeLog(session, text);
-        this.onData(sessionId, text);
+        const text = this._decodeChunk(session, output);
+        if (text) {
+          this._writeLog(session, text);
+          this.onData(sessionId, text);
+        }
       }
     });
 
@@ -313,6 +376,11 @@ class TerminalManager {
 
     socket.on('close', () => {
       if (!session.closed) {
+        const tail = session.decoder.end();
+        if (tail) {
+          this._writeLog(session, tail);
+          this.onData(sessionId, tail);
+        }
         this.onStatus(sessionId, 'disconnected', 'Telnet 连接已断开');
         this.disconnect(sessionId);
       }
@@ -322,12 +390,13 @@ class TerminalManager {
   write(sessionId, data) {
     const session = this.sessions.get(sessionId);
     if (!session || session.closed) return false;
+    const buf = this._encodeInput(session, data);
     if (session.protocol === 'ssh' && session.stream) {
-      session.stream.write(data);
+      session.stream.write(buf);
       return true;
     }
     if (session.protocol === 'telnet' && session.socket && !session.socket.destroyed) {
-      session.socket.write(data);
+      session.socket.write(buf);
       return true;
     }
     return false;
@@ -422,5 +491,7 @@ module.exports = {
   TerminalManager,
   parseTelnetStream,
   expandMacroCommand,
+  normalizeEncoding,
+  SUPPORTED_ENCODINGS,
   TELNET,
 };

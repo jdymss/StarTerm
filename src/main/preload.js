@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld('nettermAPI', {
   resizeSession: (sessionId, cols, rows) =>
     ipcRenderer.send('terminal:resize', { sessionId, cols, rows }),
   disconnectSession: (sessionId) => ipcRenderer.invoke('terminal:disconnect', sessionId),
+  setSessionEncoding: (sessionId, encoding) =>
+    ipcRenderer.invoke('terminal:set-encoding', { sessionId, encoding }),
   toggleLogging: (sessionId, enable) =>
     ipcRenderer.invoke('terminal:toggle-log', { sessionId, enable }),
   expandMacro: (command) => ipcRenderer.invoke('terminal:expand-macro', command),

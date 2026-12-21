@@ -60,7 +60,8 @@ function buildChineseMenu() {
       label: '选项(&O)',
       submenu: [
         { label: '终端外观与配色设置', click: () => sendAction('open-settings') },
-        { label: '编辑功能键 (F1-F12)', click: () => sendAction('open-macros') },
+        { label: '编辑功能键 (F1-F20 / PF1-PF4)', click: () => sendAction('open-macros') },
+        { label: '显示/隐藏功能键栏', click: () => sendAction('toggle-function-bar') },
         { type: 'separator' },
         { label: '设置 / 修改主密码', click: () => sendAction('open-master-password') },
         { label: '立即锁定客户端', accelerator: 'CmdOrCtrl+Alt+L', click: () => sendAction('lock-vault') },
@@ -169,6 +170,7 @@ function registerIpcHandlers() {
         password: site.password,
         privateKey: site.privateKey,
         termType: site.termType || payload.termType,
+        encoding: site.encoding || payload.encoding,
         autoLoginScript: site.autoLoginScript,
       };
     }
@@ -187,6 +189,11 @@ function registerIpcHandlers() {
   ipcMain.handle('terminal:disconnect', (_, sessionId) => {
     terminalManager.disconnect(sessionId);
     return { ok: true };
+  });
+
+  ipcMain.handle('terminal:set-encoding', (_, { sessionId, encoding }) => {
+    const normalized = terminalManager.setEncoding(sessionId, encoding);
+    return { ok: Boolean(normalized), encoding: normalized };
   });
 
   ipcMain.handle('terminal:toggle-log', (_, { sessionId, enable }) => {

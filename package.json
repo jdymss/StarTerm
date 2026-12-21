@@ -1,7 +1,7 @@
 {
   "name": "starterm",
-  "version": "1.0.0",
-  "description": "StarTerm 跨平台桌面终端客户端（致敬经典 NetTerm，支持 SSH / Telnet / 电话簿 / F1-F12 宏指令）",
+  "version": "1.0.1",
+  "description": "StarTerm 跨平台桌面终端客户端（支持 SSH / Telnet、BIG5/GBK/UTF-8 编码、VT200 仿真与 F1-F20/PF1-PF4 功能键条）",
   "main": "src/main/main.js",
   "repository": {
     "type": "git",
@@ -28,6 +28,7 @@
   "dependencies": {
     "@xterm/addon-fit": "^0.10.0",
     "@xterm/xterm": "^5.5.0",
+    "iconv-lite": "^0.7.3",
     "ssh2": "^1.16.0"
   },
   "devDependencies": {

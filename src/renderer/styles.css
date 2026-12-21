@@ -35,23 +35,24 @@ body {
   height: 100vh;
 }
 
-/* 经典立体按钮 */
+/* 经典紧凑立体按钮 */
 .nt-btn,
 .nt-primary-btn,
 .nt-danger-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
+  gap: 3px;
+  padding: 3px 7px;
   font-size: 12px;
   font-family: inherit;
   background: var(--win-bg);
   color: var(--text-main);
-  border-top: 2px solid var(--win-border-light);
-  border-left: 2px solid var(--win-border-light);
-  border-right: 2px solid var(--win-border-deep);
-  border-bottom: 2px solid var(--win-border-deep);
+  border-top: 1px solid var(--win-border-light);
+  border-left: 1px solid var(--win-border-light);
+  border-right: 1px solid var(--win-border-deep);
+  border-bottom: 1px solid var(--win-border-deep);
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .nt-btn:hover {
@@ -94,8 +95,8 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
+  gap: 4px;
+  padding: 3px 6px;
   background: var(--win-bg);
   border-bottom: 1px solid var(--win-border-dark);
 }
@@ -103,20 +104,70 @@ body {
 .toolbar-group {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
+  flex-wrap: wrap;
 }
 
 .toolbar-sep {
   width: 2px;
-  height: 22px;
+  height: 20px;
   background: var(--win-border-dark);
   border-right: 1px solid var(--win-border-light);
-  margin: 0 2px;
+  margin: 0 1px;
 }
 
 .toolbar-label {
   font-size: 12px;
   color: var(--text-main);
+  white-space: nowrap;
+}
+
+.nt-select-compact {
+  padding: 2px 4px;
+  max-width: 145px;
+}
+
+/* 参考图一：顶部超薄单行功能键条 (F1-F20, PF1-PF4) */
+.fn-strip {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(34px, 1fr));
+  background: var(--win-bg);
+  border-bottom: 1px solid var(--win-border-dark);
+  overflow-x: auto;
+}
+
+.fn-strip.hidden {
+  display: none;
+}
+
+.fn-key-btn {
+  height: 22px;
+  padding: 0 2px;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: "Segoe UI", Tahoma, sans-serif;
+  color: #111827;
+  background: #e8e5dc;
+  border-top: 1px solid var(--win-border-light);
+  border-left: 1px solid var(--win-border-light);
+  border-right: 1px solid var(--win-border-dark);
+  border-bottom: 1px solid var(--win-border-dark);
+  cursor: pointer;
+  white-space: nowrap;
+  text-align: center;
+  line-height: 20px;
+}
+
+.fn-key-btn:hover {
+  background: #f5f3ec;
+}
+
+.fn-key-btn:active {
+  background: #ccc8be;
+  border-top: 1px solid var(--win-border-dark);
+  border-left: 1px solid var(--win-border-dark);
+  border-right: 1px solid var(--win-border-light);
+  border-bottom: 1px solid var(--win-border-light);
 }
 
 .nt-select,
@@ -291,50 +342,6 @@ body {
 .welcome-tips {
   font-size: 12px;
   color: #374151;
-}
-
-/* 底部 F1-F12 功能键快捷栏 */
-.macro-bar {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 3px;
-  padding: 4px 6px;
-  background: var(--win-bg);
-  border-top: 1px solid var(--win-border-light);
-}
-
-.macro-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 3px 4px;
-  font-size: 11px;
-  background: #e6e3da;
-  border-top: 2px solid var(--win-border-light);
-  border-left: 2px solid var(--win-border-light);
-  border-right: 2px solid var(--win-border-deep);
-  border-bottom: 2px solid var(--win-border-deep);
-  cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.macro-btn:hover {
-  background: #f3f1ea;
-}
-
-.macro-key {
-  font-weight: 700;
-  color: #0a246a;
-  font-size: 10px;
-}
-
-.macro-label {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* 底部状态栏 */
@@ -552,9 +559,17 @@ body {
   overflow-y: auto;
 }
 
+.checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-weight: normal !important;
+}
+
 .macro-edit-row {
   display: grid;
-  grid-template-columns: 36px 90px 1fr;
+  grid-template-columns: 32px 76px 1fr 48px;
   gap: 4px;
   align-items: center;
 }
@@ -566,9 +581,6 @@ body {
 }
 
 @media (max-width: 900px) {
-  .macro-bar {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
   .directory-layout {
     grid-template-columns: 1fr;
   }

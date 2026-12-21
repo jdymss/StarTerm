@@ -10,67 +10,50 @@
 </head>
 <body>
   <div id="app" class="app-shell">
-    <!-- 经典 NetTerm 工具栏 -->
+    <!-- 经典紧凑工具栏 -->
     <header class="toolbar">
       <div class="toolbar-group">
-        <button id="btn-directory" class="nt-btn" title="打开电话簿 (Ctrl+D)">
-          <span class="btn-icon">📒</span>
-          <span>电话簿</span>
-        </button>
-        <button id="btn-quick-connect" class="nt-btn" title="快速连接 (Ctrl+N)">
-          <span class="btn-icon">⚡</span>
-          <span>快速连接</span>
-        </button>
-        <button id="btn-reconnect" class="nt-btn" title="重新连接 (Ctrl+R)">
-          <span class="btn-icon">🔄</span>
-          <span>重连</span>
-        </button>
-        <button id="btn-disconnect" class="nt-btn" title="断开当前连接 (Ctrl+W)">
-          <span class="btn-icon">🔌</span>
-          <span>断开</span>
-        </button>
+        <button id="btn-directory" class="nt-btn" title="打开电话簿 (Ctrl+D)">📒 电话簿</button>
+        <button id="btn-quick-connect" class="nt-btn" title="快速连接 (Ctrl+N)">⚡ 快速连接</button>
+        <button id="btn-reconnect" class="nt-btn" title="重新连接 (Ctrl+R)">🔄 重连</button>
+        <button id="btn-disconnect" class="nt-btn" title="断开当前连接 (Ctrl+W)">🔌 断开</button>
       </div>
 
       <div class="toolbar-sep"></div>
 
       <div class="toolbar-group">
-        <button id="btn-copy" class="nt-btn" title="复制选中文本">
-          <span class="btn-icon">📋</span>
-          <span>复制</span>
-        </button>
-        <button id="btn-paste" class="nt-btn" title="粘贴到终端">
-          <span class="btn-icon">📥</span>
-          <span>粘贴</span>
-        </button>
-        <button id="btn-clear" class="nt-btn" title="清除屏幕 (Ctrl+K)">
-          <span class="btn-icon">🧹</span>
-          <span>清屏</span>
-        </button>
-        <button id="btn-log" class="nt-btn" title="开启/停止会话日志 (Ctrl+L)">
-          <span class="btn-icon">📝</span>
-          <span>日志</span>
-        </button>
+        <button id="btn-copy" class="nt-btn" title="复制选中文本">📋 复制</button>
+        <button id="btn-paste" class="nt-btn" title="粘贴到终端">📥 粘贴</button>
+        <button id="btn-clear" class="nt-btn" title="清除屏幕 (Ctrl+K)">🧹 清屏</button>
+        <button id="btn-log" class="nt-btn" title="开启/停止会话日志 (Ctrl+L)">📝 日志</button>
       </div>
 
       <div class="toolbar-sep"></div>
 
       <div class="toolbar-group">
+        <label class="toolbar-label" for="encoding-select">编码:</label>
+        <select id="encoding-select" class="nt-select nt-select-compact" title="切换当前会话字符编码（乱码时可即时切换 BIG5/GBK/UTF-8）">
+          <option value="utf8">UTF-8</option>
+          <option value="big5">BIG5 (繁体)</option>
+          <option value="gbk">GBK (简体)</option>
+          <option value="gb18030">GB18030</option>
+          <option value="latin1">ISO-8859-1</option>
+        </select>
         <label class="toolbar-label" for="theme-select">配色:</label>
-        <select id="theme-select" class="nt-select" title="切换终端配色方案"></select>
-        <button id="btn-macros" class="nt-btn" title="编辑 F1-F12 功能键">
-          <span class="btn-icon">⌨️</span>
-          <span>功能键</span>
-        </button>
-        <button id="btn-settings" class="nt-btn" title="终端外观设置">
-          <span class="btn-icon">⚙️</span>
-          <span>设置</span>
-        </button>
-        <button id="btn-lock" class="nt-btn" title="锁定客户端 / 主密码">
-          <span class="btn-icon">🔒</span>
-          <span>安全锁</span>
-        </button>
+        <select id="theme-select" class="nt-select nt-select-compact" title="切换终端配色方案"></select>
+      </div>
+
+      <div class="toolbar-sep"></div>
+
+      <div class="toolbar-group">
+        <button id="btn-macros" class="nt-btn" title="编辑 F1-F20 / PF1-PF4 功能键">⌨️ 功能键</button>
+        <button id="btn-settings" class="nt-btn" title="终端外观与参数设置">⚙️ 设置</button>
+        <button id="btn-lock" class="nt-btn" title="锁定客户端 / 主密码">🔒 安全锁</button>
       </div>
     </header>
+
+    <!-- 参考 TCP-Pro / NetTerm 经典顶部超薄单行功能键条 -->
+    <section id="fn-strip" class="fn-strip" aria-label="功能键条"></section>
 
     <!-- 多会话标签栏 -->
     <nav id="tab-bar" class="tab-bar">
@@ -83,26 +66,24 @@
       <div id="empty-welcome" class="welcome-panel">
         <div class="welcome-card">
           <div class="welcome-logo">StarTerm 桌面终端</div>
-          <p class="welcome-sub">致敬经典 NetTerm 5.4 · 支持 SSH2 / Telnet 多标签终端、加密电话簿与 F1–F12 快捷指令栏</p>
+          <p class="welcome-sub">致敬经典 NetTerm 5.4 · 支持 SSH2 / Telnet (UTF-8 / BIG5 / GBK) 多标签终端与 VT200 仿真</p>
           <div class="welcome-actions">
             <button id="welcome-btn-dir" class="nt-primary-btn">📒 打开电话簿连接</button>
             <button id="welcome-btn-quick" class="nt-btn">⚡ 快速连接主机</button>
           </div>
           <div class="welcome-tips">
-            <div>快捷键：<code>Ctrl+D</code> 电话簿 · <code>Ctrl+N</code> 快速连接 · <code>F1–F12</code> 发送宏指令</div>
+            <div>快捷键：<code>Ctrl+D</code> 电话簿 · <code>Ctrl+N</code> 快速连接 · <code>F1–F12</code> 标准终端功能键</div>
           </div>
         </div>
       </div>
       <div id="terminals-container" class="terminals-container"></div>
     </main>
 
-    <!-- NetTerm 经典底部 F1-F12 功能键快捷栏 -->
-    <section id="macro-bar" class="macro-bar" aria-label="功能键快捷栏"></section>
-
     <!-- 经典底部状态栏 -->
     <footer class="status-bar">
       <div id="status-message" class="status-cell status-main">就绪 - 请通过“电话簿”或“快速连接”建立会话</div>
       <div id="status-protocol" class="status-cell">协议: --</div>
+      <div id="status-encoding" class="status-cell">编码: UTF-8</div>
       <div id="status-size" class="status-cell">80 × 24</div>
       <div id="status-log" class="status-cell">日志: 关闭</div>
       <div id="status-timer" class="status-cell">00:00:00</div>
@@ -112,7 +93,7 @@
   <!-- 通用模态框容器 -->
   <div id="modal-backdrop" class="modal-backdrop hidden">
     <!-- 电话簿 / 站点地址簿 -->
-    <div id="modal-directory" class="nt-dialog hidden" style="width: 760px;">
+    <div id="modal-directory" class="nt-dialog hidden" style="width: 780px;">
       <div class="dialog-titlebar">
         <span>📒 电话簿 / 站点地址簿 (Phone Directory)</span>
         <button class="dialog-close" data-close="modal-directory">✕</button>
@@ -129,7 +110,7 @@
           <input type="hidden" id="site-id" />
           <div class="form-row">
             <label>站点名称</label>
-            <input id="site-name" type="text" class="nt-input" placeholder="例如：生产服务器-01" />
+            <input id="site-name" type="text" class="nt-input" placeholder="例如：ERP 生产服务器" />
           </div>
           <div class="form-row-2">
             <div class="form-row">
@@ -147,7 +128,7 @@
           <div class="form-row-2">
             <div class="form-row">
               <label>主机地址 / IP *</label>
-              <input id="site-host" type="text" class="nt-input" required placeholder="192.168.1.10" />
+              <input id="site-host" type="text" class="nt-input" required placeholder="erp1.example.com" />
             </div>
             <div class="form-row">
               <label>端口 *</label>
@@ -180,17 +161,28 @@
               <label>终端仿真类型</label>
               <select id="site-termtype" class="nt-select">
                 <option value="xterm-256color">xterm-256color</option>
+                <option value="vt200">vt200 (ERP 常用)</option>
                 <option value="vt100">vt100</option>
                 <option value="ansi">ansi</option>
               </select>
             </div>
             <div class="form-row">
-              <label>Telnet 自动发送指令</label>
-              <input id="site-autologin" type="text" class="nt-input" placeholder="可选，如 admin\r" />
+              <label>字符编码</label>
+              <select id="site-encoding" class="nt-select">
+                <option value="utf8">UTF-8</option>
+                <option value="big5">BIG5 (繁体中文/ERP)</option>
+                <option value="gbk">GBK (简体中文)</option>
+                <option value="gb18030">GB18030</option>
+                <option value="latin1">ISO-8859-1</option>
+              </select>
             </div>
           </div>
+          <div class="form-row">
+            <label>Telnet 自动发送指令</label>
+            <input id="site-autologin" type="text" class="nt-input" placeholder="可选，如 admin\r" />
+          </div>
           <div id="site-telnet-warn" class="warn-banner hidden">
-            ⚠️ 注意：Telnet 协议以明文传输数据与密码，建议公网环境优先使用 SSH2。
+            ⚠️ 注意：Telnet 协议以明文传输数据与密码，若显示中文乱码请将“字符编码”切换为 BIG5 或 GBK。
           </div>
           <div class="form-actions">
             <button type="button" id="btn-delete-site" class="nt-danger-btn">删除站点</button>
@@ -203,7 +195,7 @@
     </div>
 
     <!-- 快速连接弹窗 -->
-    <div id="modal-quick" class="nt-dialog hidden" style="width: 440px;">
+    <div id="modal-quick" class="nt-dialog hidden" style="width: 460px;">
       <div class="dialog-titlebar">
         <span>⚡ 快速连接 (Quick Connect)</span>
         <button class="dialog-close" data-close="modal-quick">✕</button>
@@ -224,18 +216,41 @@
         </div>
         <div class="form-row">
           <label>主机地址 / IP *</label>
-          <input id="quick-host" type="text" class="nt-input" required placeholder="例如 192.168.1.100" />
+          <input id="quick-host" type="text" class="nt-input" required placeholder="例如 erp1.myfiinet.com" />
         </div>
-        <div class="form-row">
-          <label>用户名</label>
-          <input id="quick-username" type="text" class="nt-input" placeholder="root" />
+        <div class="form-row-2">
+          <div class="form-row">
+            <label>终端仿真</label>
+            <select id="quick-termtype" class="nt-select">
+              <option value="xterm-256color">xterm-256color</option>
+              <option value="vt200">vt200 (ERP 常用)</option>
+              <option value="vt100">vt100</option>
+              <option value="ansi">ansi</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label>字符编码</label>
+            <select id="quick-encoding" class="nt-select">
+              <option value="utf8">UTF-8</option>
+              <option value="big5">BIG5 (繁体中文/ERP)</option>
+              <option value="gbk">GBK (简体中文)</option>
+              <option value="gb18030">GB18030</option>
+              <option value="latin1">ISO-8859-1</option>
+            </select>
+          </div>
         </div>
-        <div class="form-row">
-          <label>密码</label>
-          <input id="quick-password" type="password" class="nt-input" placeholder="输入登录密码（不落盘）" />
+        <div class="form-row-2">
+          <div class="form-row">
+            <label>用户名（Telnet 可留空）</label>
+            <input id="quick-username" type="text" class="nt-input" placeholder="root" />
+          </div>
+          <div class="form-row">
+            <label>密码（Telnet 可留空）</label>
+            <input id="quick-password" type="password" class="nt-input" placeholder="连接后终端内输入亦可" />
+          </div>
         </div>
         <div id="quick-telnet-warn" class="warn-banner hidden">
-          ⚠️ Telnet 为明文传输协议，请仅在可信内网或设备调试时使用。
+          ⚠️ Telnet 为明文传输协议。连接老式 ERP / UNIX 主机若遇到中文乱码，请选择 BIG5 或 GBK 编码（连线后亦可在顶部工具栏即时切换）。
         </div>
         <div class="form-actions">
           <div class="spacer"></div>
@@ -246,15 +261,16 @@
     </div>
 
     <!-- 功能键编辑器 -->
-    <div id="modal-macros" class="nt-dialog hidden" style="width: 600px;">
+    <div id="modal-macros" class="nt-dialog hidden" style="width: 720px;">
       <div class="dialog-titlebar">
-        <span>⌨️ 编辑功能键快捷栏 (F1 - F12)</span>
+        <span>⌨️ 功能键配置 (F1 - F20 / PF1 - PF4)</span>
         <button class="dialog-close" data-close="modal-macros">✕</button>
       </div>
       <form id="macros-form" class="dialog-body">
-        <p class="hint-text">支持转义符：<code>\r</code> 回车、<code>\n</code> 换行、<code>^C</code> 中断信号。</p>
+        <p class="hint-text">默认发送标准 VT200 控制键序列（如 <code>\e[11~</code>、<code>\eOP</code>），也可自定义命令（支持 <code>\r</code> 回车、<code>\n</code> 换行、<code>^C</code> 中断）。</p>
         <div id="macros-editor-list" class="macros-editor-list"></div>
         <div class="form-actions">
+          <button type="button" id="btn-reset-macros" class="nt-btn">恢复 VT200 默认键码</button>
           <div class="spacer"></div>
           <button type="button" class="nt-btn" data-close="modal-macros">取消</button>
           <button type="submit" class="nt-primary-btn">保存功能键</button>
@@ -283,13 +299,31 @@
             <input id="set-scrollback" type="number" class="nt-input" min="500" max="50000" />
           </div>
         </div>
+        <div class="form-row-2">
+          <div class="form-row">
+            <label>默认终端仿真类型</label>
+            <select id="set-termtype" class="nt-select">
+              <option value="vt200">vt200</option>
+              <option value="xterm-256color">xterm-256color</option>
+              <option value="vt100">vt100</option>
+              <option value="ansi">ansi</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label>默认字符编码</label>
+            <select id="set-encoding" class="nt-select">
+              <option value="utf8">UTF-8</option>
+              <option value="big5">BIG5 (繁体中文)</option>
+              <option value="gbk">GBK (简体中文)</option>
+              <option value="gb18030">GB18030</option>
+            </select>
+          </div>
+        </div>
         <div class="form-row">
-          <label>默认终端仿真类型</label>
-          <select id="set-termtype" class="nt-select">
-            <option value="xterm-256color">xterm-256color</option>
-            <option value="vt100">vt100</option>
-            <option value="ansi">ansi</option>
-          </select>
+          <label class="checkbox-label">
+            <input id="set-show-fnbar" type="checkbox" checked />
+            <span>在顶部显示超薄功能键条 (F1–F20 / PF1–PF4)</span>
+          </label>
         </div>
         <div class="form-actions">
           <button type="button" id="btn-import-ini" class="nt-btn">导入 COLOR.INI</button>
@@ -329,9 +363,9 @@
     </div>
 
     <!-- 帮助说明 -->
-    <div id="modal-help" class="nt-dialog hidden" style="width: 500px;">
+    <div id="modal-help" class="nt-dialog hidden" style="width: 520px;">
       <div class="dialog-titlebar">
-        <span>❓ 快捷键与宏语法说明</span>
+        <span>❓ 快捷键与编码使用说明</span>
         <button class="dialog-close" data-close="modal-help">✕</button>
       </div>
       <div class="dialog-body">
@@ -342,7 +376,8 @@
           <li><code>Ctrl + W</code>：断开当前活动会话</li>
           <li><code>Ctrl + L</code>：开启 / 停止当前会话日志录制</li>
           <li><code>Ctrl + K</code>：清除当前终端屏幕</li>
-          <li><code>F1 – F12</code>：一键发送对应功能键预设命令</li>
+          <li><code>F1 – F12</code>：发送标准终端功能键或自定义宏指令</li>
+          <li><strong>乱码提示</strong>：连接老式 ERP/UNIX 主机出现中文乱码时，可直接在顶部工具栏切换「编码」为 <code>BIG5</code> 或 <code>GBK</code>（立即生效）。</li>
         </ul>
         <div class="form-actions">
           <div class="spacer"></div>
