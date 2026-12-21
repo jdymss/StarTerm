@@ -26,7 +26,7 @@
   "author": "jdymss",
   "license": "MIT",
   "dependencies": {
-    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^5.5.0",
     "iconv-lite": "^0.7.3",
     "ssh2": "^1.16.0"
