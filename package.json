@@ -1,12 +1,8 @@
 {
   "name": "starterm",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "",
   "main": "src/main/main.js",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/jdymss/StarTerm.git"
-  },
   "scripts": {
     "start": "electron .",
     "test": "node --test tests/*.test.js",
@@ -69,6 +65,10 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "uninstallDisplayName": "${productName}",
+      "uninstallUrlHelp": "",
+      "uninstallUrlInfoAbout": "",
+      "uninstallUrlUpdateInfo": "",
+      "uninstallUrlReadme": "",
       "artifactName": "StarTerm-${version}-win-${arch}-setup.${ext}"
     },
     "portable": {
