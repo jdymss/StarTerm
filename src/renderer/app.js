@@ -80,7 +80,7 @@
       $('status-message').textContent = '就绪 - 请通过“电话簿”或“快速连接”建立会话';
       $('status-protocol').textContent = '协议: --';
       $('status-encoding').textContent = `编码: ${(state.settings.encoding || 'utf8').toUpperCase()}`;
-      $('status-size').textContent = '80 × 24';
+      $('status-size').textContent = '24×80 · R1 C1';
       $('status-log').textContent = '日志: 关闭';
       $('status-timer').textContent = '00:00:00';
       $('btn-log').classList.remove('active');
@@ -98,7 +98,9 @@
     $('status-encoding').textContent = `编码: ${(session.encoding || 'utf8').toUpperCase()}`;
     $('encoding-select').value = session.encoding || 'utf8';
     $('resize-mode-select').value = session.resizeMode || 'fit';
-    $('status-size').textContent = `${session.term.cols} × ${session.term.rows}`;
+    const curRow = (session.term.buffer?.active?.cursorY ?? 0) + 1;
+    const curCol = (session.term.buffer?.active?.cursorX ?? 0) + 1;
+    $('status-size').textContent = `${session.term.rows}×${session.term.cols} · R${curRow} C${curCol}`;
     $('status-log').textContent = session.logging ? '日志: 录制中' : '日志: 关闭';
     $('btn-log').classList.toggle('active', Boolean(session.logging));
 
@@ -154,21 +156,21 @@
     const mode = session.resizeMode || 'fit';
     const fontFamily = state.settings.fontFamily || 'Consolas, "NSimSun", monospace';
     session.term.options.fontFamily = fontFamily;
-    const xtermEl = session.pane.querySelector('.xterm');
 
     if (mode === 'fixed80x24' || mode === 'fixed80x25') {
       const targetCols = 80;
       const targetRows = mode === 'fixed80x25' ? 25 : 24;
       session.pane.classList.add('fixed-grid-pane');
-      if (xtermEl) {
-        xtermEl.style.transform = '';
+      const prevXtermEl = session.pane.querySelector('.xterm');
+      if (prevXtermEl) {
+        prevXtermEl.style.transform = '';
       }
 
-      const availW = Math.max(240, session.pane.clientWidth - 10);
-      const availH = Math.max(180, session.pane.clientHeight - 10);
+      const availW = Math.max(240, session.pane.clientWidth - 6);
+      const availH = Math.max(180, session.pane.clientHeight - 6);
 
       let bestSize = 14;
-      for (let sz = 48; sz >= 9; sz -= 1) {
+      for (let sz = 52; sz >= 9; sz -= 1) {
         measureCtx.font = `${sz}px ${fontFamily}`;
         const charW = measureCtx.measureText('MMMMMMMMMM').width / 10;
         const estW = charW * targetCols;
@@ -185,26 +187,32 @@
         session.term.resize(targetCols, targetRows);
       }
 
-      requestAnimationFrame(() => {
+      session.fitToken = (session.fitToken || 0) + 1;
+      const token = session.fitToken;
+
+      const applyScalePass = (attempt = 0) => {
+        if (session.fitToken !== token) return;
         const screenEl = session.pane.querySelector('.xterm-screen');
         const curXtermEl = session.pane.querySelector('.xterm');
         if (!screenEl || !curXtermEl) return;
 
-        let currentSize = bestSize;
-        while (
-          currentSize > 9 &&
-          (screenEl.offsetWidth > availW || screenEl.offsetHeight > availH)
-        ) {
-          currentSize -= 1;
-          session.term.options.fontSize = currentSize;
-        }
-
+        // 重置缩放以便读取 xterm 实际渲染像素尺寸
+        curXtermEl.style.transform = '';
+        const curAvailW = Math.max(240, session.pane.clientWidth - 6);
+        const curAvailH = Math.max(180, session.pane.clientHeight - 6);
         const sw = screenEl.offsetWidth || 1;
         const sh = screenEl.offsetHeight || 1;
-        let sx = availW / sw;
-        let sy = availH / sh;
-        // 允许 80x24 画面随全屏/宽屏自动拉伸铺满整个黑色区域（限制最大纵横变形比以防文字过度畸变）
-        const maxRatio = 1.48;
+
+        if ((sw > curAvailW || sh > curAvailH) && session.term.options.fontSize > 9 && attempt < 8) {
+          session.term.options.fontSize = session.term.options.fontSize - 1;
+          requestAnimationFrame(() => applyScalePass(attempt + 1));
+          return;
+        }
+
+        let sx = curAvailW / sw;
+        let sy = curAvailH / sh;
+        // 放宽拉伸比例上限至 2.2，确保 16:9 / 超宽全屏状态下 80x24 100% 铺满整个窗口不留黑边
+        const maxRatio = 2.2;
         if (sx > sy * maxRatio) sx = sy * maxRatio;
         if (sy > sx * maxRatio) sy = sx * maxRatio;
 
@@ -213,11 +221,17 @@
 
         api.resizeSession(session.id, targetCols, targetRows);
         updateStatusBar();
+      };
+
+      // 双层 rAF 确保 xterm.js 已经完成 fontSize 变更后的 DOM 宽高重排，避免读取旧尺寸
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => applyScalePass(0));
       });
       return;
     }
 
     session.pane.classList.remove('fixed-grid-pane');
+    const xtermEl = session.pane.querySelector('.xterm');
     if (xtermEl) {
       xtermEl.style.transform = '';
       xtermEl.style.transformOrigin = '';
@@ -420,6 +434,12 @@
         if (text) api.writeSession(sessionId, text);
       }
       term.focus();
+    });
+
+    term.onCursorMove(() => {
+      if (state.activeSessionId === sessionId) {
+        updateStatusBar();
+      }
     });
 
     term.onData((data) => {
@@ -1106,6 +1126,15 @@
           setTimeout(() => fitSessionToWindow(active), 20);
         }
         break;
+      case 'toggle-toolbar': {
+        const showTb = !(state.settings.showToolbar !== false);
+        state.settings = await api.saveSettings({ showToolbar: showTb });
+        document.querySelector('.toolbar')?.classList.toggle('hidden', !showTb);
+        if (active) {
+          setTimeout(() => fitSessionToWindow(active), 20);
+        }
+        break;
+      }
       case 'toggle-resize-mode':
         if (active) {
           active.resizeMode = active.resizeMode === 'fit' ? 'fixed80x24' : 'fit';
@@ -1150,6 +1179,13 @@
   $('btn-macros').addEventListener('click', () => handleAction('open-macros'));
   $('btn-settings').addEventListener('click', () => handleAction('open-settings'));
   $('btn-lock').addEventListener('click', () => handleAction('lock-vault'));
+
+  window.addEventListener('resize', () => {
+    const active = state.sessions.get(state.activeSessionId);
+    if (active) {
+      fitSessionToWindow(active);
+    }
+  });
 
   window.addEventListener('keydown', (e) => {
     if (!$('lock-overlay').classList.contains('hidden')) return;
@@ -1227,6 +1263,7 @@
 
     renderThemeSelect();
     renderFnStrip();
+    document.querySelector('.toolbar')?.classList.toggle('hidden', state.settings.showToolbar === false);
     updateStatusBar();
 
     if (vaultStatus.isLocked) {

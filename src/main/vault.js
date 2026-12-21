@@ -77,6 +77,7 @@ const DEFAULT_SETTINGS = {
   customBg: '',
   backspaceMode: 'del',
   showFunctionBar: true,
+  showToolbar: true,
   bellSound: false,
   autoLockMinutes: 0,
   lastQuickConnect: {

@@ -23,6 +23,9 @@ test('COLOR.INI 解析器应正确转换 RGB 与 NetTerm 经典配色', () => {
   assert.equal(rgbToHex('0,128,255'), '#0080ff');
   assert.equal(rgbToHex('invalid'), null);
   assert.ok(DEFAULT_SCHEMES['NetTerm Ansi (经典黑底)']);
+  assert.ok(DEFAULT_SCHEMES['TCP-Pro 青底绿字 (ERP)']);
+  assert.equal(DEFAULT_SCHEMES['TCP-Pro 青底绿字 (ERP)'].background, '#008080');
+  assert.equal(DEFAULT_SCHEMES['TCP-Pro 青底绿字 (ERP)'].foreground, '#00ff00');
 
   const refIni = '/root/Antigravity/Temp/NetTerm5.4.0.2/COLOR.INI';
   if (fs.existsSync(refIni)) {
