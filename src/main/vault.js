@@ -38,17 +38,55 @@ const DEFAULT_MACROS = [
   { key: 'PF4', label: 'PF4', command: '\\eOS' },
 ];
 
+const TIPTOP_MACROS = [
+  { key: 'F1', label: 'F1', command: '\\eOP' },
+  { key: 'F2', label: 'F2', command: '\\eOQ' },
+  { key: 'F3', label: 'F3', command: '\\eOR' },
+  { key: 'F4', label: 'F4', command: '\\eOS' },
+  { key: 'F5', label: 'F5', command: '\\e[15~' },
+  { key: 'F6', label: 'F6', command: '\\e[17~' },
+  { key: 'F7', label: 'F7', command: '\\e[18~' },
+  { key: 'F8', label: 'F8', command: '\\e[19~' },
+  { key: 'F9', label: 'F9', command: '\\e[20~' },
+  { key: 'F10', label: 'F10', command: '\\e[21~' },
+  { key: 'F11', label: 'F11', command: '\\e[23~' },
+  { key: 'F12', label: 'F12', command: '\\e[24~' },
+  { key: 'F13', label: 'F13', command: '\\e[25~' },
+  { key: 'F14', label: 'F14', command: '\\e[26~' },
+  { key: 'F15', label: 'F15', command: '\\e[28~' },
+  { key: 'F16', label: 'F16', command: '\\e[29~' },
+  { key: 'F17', label: 'F17', command: '\\e[31~' },
+  { key: 'F18', label: 'F18', command: '\\e[32~' },
+  { key: 'F19', label: 'F19', command: '\\e[33~' },
+  { key: 'F20', label: 'F20', command: '\\e[34~' },
+  { key: 'PF1', label: 'PF1', command: '\\eOP' },
+  { key: 'PF2', label: 'PF2', command: '\\eOQ' },
+  { key: 'PF3', label: 'PF3', command: '\\eOR' },
+  { key: 'PF4', label: 'PF4', command: '\\eOS' },
+];
+
 const DEFAULT_SETTINGS = {
   theme: 'NetTerm Ansi (经典黑底)',
-  fontFamily: 'Consolas, "NSimSun", "Microsoft YaHei Mono", "Courier New", monospace',
+  fontFamily: 'Consolas, "NSimSun", "MingLiU", "Microsoft YaHei Mono", monospace',
   fontSize: 15,
   scrollback: 5000,
   termType: 'vt200',
   encoding: 'utf8',
   resizeMode: 'auto',
+  customFg: '',
+  customBg: '',
+  backspaceMode: 'del',
   showFunctionBar: true,
   bellSound: false,
   autoLockMinutes: 0,
+  printToFile: {
+    enabled: true,
+    transcode: 'raw',
+    targetMode: 'temp',
+    filePath: 'D:\\ERP.xls',
+    afterSave: 'notify',
+    launchProgram: '',
+  },
 };
 
 class VaultManager {
@@ -97,7 +135,15 @@ class VaultManager {
       this.state.macros = DEFAULT_MACROS.map((def) => byKey.get(def.key) || def);
       this._saveRaw();
     }
-    this.state.settings = { ...DEFAULT_SETTINGS, ...(this.state.settings || {}) };
+    const loadedSettings = this.state.settings || {};
+    this.state.settings = {
+      ...DEFAULT_SETTINGS,
+      ...loadedSettings,
+      printToFile: {
+        ...DEFAULT_SETTINGS.printToFile,
+        ...(loadedSettings.printToFile || {}),
+      },
+    };
   }
 
   _saveRaw() {
@@ -381,6 +427,9 @@ class VaultManager {
     this.state.settings = {
       ...this.state.settings,
       ...partial,
+      printToFile: partial.printToFile
+        ? { ...this.state.settings.printToFile, ...partial.printToFile }
+        : this.state.settings.printToFile,
     };
     this._saveRaw();
     return this.state.settings;
@@ -390,5 +439,6 @@ class VaultManager {
 module.exports = {
   VaultManager,
   DEFAULT_MACROS,
+  TIPTOP_MACROS,
   DEFAULT_SETTINGS,
 };

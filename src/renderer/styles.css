@@ -573,6 +573,143 @@ body {
   font-weight: normal !important;
 }
 
+.nt-fieldset {
+  border: 1px solid var(--win-border-dark);
+  box-shadow: inset 1px 1px 0 var(--win-border-light);
+  padding: 8px 10px;
+  margin: 0;
+}
+
+.nt-fieldset legend {
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.radio-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  margin-bottom: 4px;
+  cursor: pointer;
+}
+
+.radio-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sub-field {
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.fc-layout {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.fc-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.fc-top-grid,
+.fc-bottom-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.fc-col {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.fc-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.nt-listbox {
+  width: 100%;
+  background: #ffffff;
+  border-top: 2px solid var(--win-border-dark);
+  border-left: 2px solid var(--win-border-dark);
+  border-right: 2px solid var(--win-border-light);
+  border-bottom: 2px solid var(--win-border-light);
+  font-family: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.color-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.color-pick-row label {
+  font-size: 12px;
+  min-width: 78px;
+}
+
+.color-pick-row .nt-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.nt-color-input {
+  width: 30px;
+  height: 24px;
+  padding: 1px;
+  border: 1px solid var(--win-border-dark);
+  background: var(--win-bg);
+  cursor: pointer;
+}
+
+.preview-box {
+  display: flex;
+  flex-direction: column;
+}
+
+.preview-canvas {
+  flex: 1;
+  min-height: 82px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  background: #000000;
+  color: #c0c0c0;
+  font-size: 18px;
+  border: 1px solid var(--win-border-dark);
+  overflow: hidden;
+  text-align: center;
+}
+
+.fc-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 102px;
+}
+
+.fc-actions button {
+  justify-content: center;
+}
+
 .macro-edit-row {
   display: grid;
   grid-template-columns: 32px 76px 1fr 48px;

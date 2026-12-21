@@ -17,11 +17,15 @@ contextBridge.exposeInMainWorld('nettermAPI', {
   saveSite: (site) => ipcRenderer.invoke('sites:save', site),
   deleteSite: (siteId) => ipcRenderer.invoke('sites:delete', siteId),
 
-  // 功能键宏与设置
+  // 设置与打印到文件
   getMacros: () => ipcRenderer.invoke('macros:get'),
   saveMacros: (macros) => ipcRenderer.invoke('macros:save', macros),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
+  browseSavePrintFile: (defaultPath) => ipcRenderer.invoke('dialog:browse-print-file', defaultPath),
+  browseLaunchProgram: () => ipcRenderer.invoke('dialog:browse-program'),
+  openPathExternal: (filePath) => ipcRenderer.invoke('shell:open-path', filePath),
+  showItemInFolder: (filePath) => ipcRenderer.invoke('shell:show-in-folder', filePath),
 
   // 配色方案
   getThemes: () => ipcRenderer.invoke('themes:list'),
@@ -54,6 +58,11 @@ contextBridge.exposeInMainWorld('nettermAPI', {
     const handler = (_, payload) => cb(payload);
     ipcRenderer.on('terminal:error', handler);
     return () => ipcRenderer.removeListener('terminal:error', handler);
+  },
+  onPrintSaved: (cb) => {
+    const handler = (_, payload) => cb(payload);
+    ipcRenderer.on('terminal:print-saved', handler);
+    return () => ipcRenderer.removeListener('terminal:print-saved', handler);
   },
   onMenuAction: (cb) => {
     const handler = (_, action) => cb(action);

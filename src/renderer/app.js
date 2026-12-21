@@ -30,9 +30,18 @@
     { key: 'PF4', label: 'PF4', command: '\\eOS' },
   ];
 
+  const TIPTOP_ERP_MACROS = VT200_DEFAULT_MACROS.map((m, idx) => {
+    if (idx === 0) return { ...m, command: '\\eOP' };
+    if (idx === 1) return { ...m, command: '\\eOQ' };
+    if (idx === 2) return { ...m, command: '\\eOR' };
+    if (idx === 3) return { ...m, command: '\\eOS' };
+    return { ...m };
+  });
+
   const state = {
     themes: {},
     settings: {},
+    settingsSnapshot: null,
     macros: [],
     sites: [],
     selectedSiteId: null,
@@ -40,6 +49,7 @@
     activeSessionId: null,
     sessionCounter: 0,
     hasMasterPassword: false,
+    lastPrintedFile: '',
   };
 
   const $ = (id) => document.getElementById(id);
@@ -50,6 +60,18 @@
     const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
     const s = String(totalSec % 60).padStart(2, '0');
     return `${h}:${m}:${s}`;
+  }
+
+  function resolveEffectiveTheme(themeName) {
+    const base = { ...(state.themes[themeName] || Object.values(state.themes)[0] || {}) };
+    if (state.settings.customFg) {
+      base.foreground = state.settings.customFg;
+      base.cursor = state.settings.customFg;
+    }
+    if (state.settings.customBg) {
+      base.background = state.settings.customBg;
+    }
+    return base;
   }
 
   function updateStatusBar() {
@@ -63,9 +85,10 @@
       $('status-timer').textContent = '00:00:00';
       $('btn-log').classList.remove('active');
       $('encoding-select').value = state.settings.encoding || 'utf8';
-      const defaultMode = state.settings.resizeMode && state.settings.resizeMode !== 'auto'
-        ? state.settings.resizeMode
-        : 'fixed80x24';
+      const defaultMode =
+        state.settings.resizeMode && state.settings.resizeMode !== 'auto'
+          ? state.settings.resizeMode
+          : 'fixed80x24';
       $('resize-mode-select').value = defaultMode;
       return;
     }
@@ -125,16 +148,11 @@
   const measureCanvas = document.createElement('canvas');
   const measureCtx = measureCanvas.getContext('2d');
 
-  /**
-   * 终端画面自适应引擎：
-   * - fixed80x24 / fixed80x25：固定逻辑行列（80x24 / 80x25），根据桌面窗口实时尺寸动态缩放字体大小与行高铺满工作区
-   * - fit：自由行列模式，随窗口宽高动态增减终端行列数
-   */
   function fitSessionToWindow(session) {
     if (!session || !session.pane || session.pane.clientWidth < 40) return;
 
     const mode = session.resizeMode || 'fit';
-    const fontFamily = state.settings.fontFamily || 'Consolas, monospace';
+    const fontFamily = state.settings.fontFamily || 'Consolas, "NSimSun", monospace';
     session.term.options.fontFamily = fontFamily;
 
     if (mode === 'fixed80x24' || mode === 'fixed80x25') {
@@ -145,7 +163,6 @@
       const availW = Math.max(240, session.pane.clientWidth - 10);
       const availH = Math.max(180, session.pane.clientHeight - 10);
 
-      // 寻找能使 80 列不溢出宽度的最大整数字号
       let bestSize = 14;
       for (let sz = 36; sz >= 9; sz -= 1) {
         measureCtx.font = `${sz}px ${fontFamily}`;
@@ -164,7 +181,6 @@
         session.term.resize(targetCols, targetRows);
       }
 
-      // 测量真实 DOM .xterm-screen 宽高，确保绝不超出且垂直方向舒适铺满
       requestAnimationFrame(() => {
         const screenEl = session.pane.querySelector('.xterm-screen');
         if (!screenEl) return;
@@ -187,7 +203,6 @@
       return;
     }
 
-    // 自由行列模式
     session.pane.classList.remove('fixed-grid-pane');
     session.term.options.lineHeight = 1.0;
     session.term.options.fontSize = Number(state.settings.fontSize) || 15;
@@ -197,10 +212,9 @@
   }
 
   function applyThemeToSessions(themeName) {
-    const theme = state.themes[themeName];
-    if (!theme) return;
+    const effective = resolveEffectiveTheme(themeName || state.settings.theme);
     for (const session of state.sessions.values()) {
-      session.term.options.theme = theme;
+      session.term.options.theme = effective;
       fitSessionToWindow(session);
     }
   }
@@ -216,7 +230,6 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'fn-key-btn';
-      // 按钮保持简洁键名（如 F1..F20, PF1..PF4），避免中文长文本撑爆窗口宽度
       btn.textContent = m.key;
       btn.title = m.label && m.label !== m.key
         ? `${m.key} (${m.label}) -> ${m.command}`
@@ -315,7 +328,7 @@
     pane.dataset.sessionId = sessionId;
     $('terminals-container').appendChild(pane);
 
-    const theme = state.themes[state.settings.theme] || Object.values(state.themes)[0];
+    const theme = resolveEffectiveTheme(state.settings.theme);
     const term = new window.Terminal({
       cursorBlink: true,
       fontFamily: state.settings.fontFamily,
@@ -334,7 +347,7 @@
     const prefMode = state.settings.resizeMode || 'auto';
     const resizeMode =
       prefMode === 'auto'
-        ? protocol === 'telnet' || termType === 'vt200' || termType === 'vt100'
+        ? protocol === 'telnet' || termType === 'vt200' || termType === 'vt100' || termType === 'NetTerm ANSI'
           ? 'fixed80x24'
           : 'fit'
         : prefMode;
@@ -355,6 +368,37 @@
       logging: false,
       resizeObserver: null,
     };
+
+    // 断线回车快速重连 + BackSpace 模式支持
+    term.attachCustomKeyEventHandler((ev) => {
+      if (ev.type === 'keydown' && session.status === 'disconnected' && ev.key === 'Enter') {
+        ev.preventDefault();
+        handleAction('reconnect-active');
+        return false;
+      }
+      if (ev.type === 'keydown' && ev.key === 'Backspace' && session.status === 'connected') {
+        if (state.settings.backspaceMode === 'bs') {
+          ev.preventDefault();
+          api.writeSession(sessionId, '\x08');
+          return false;
+        }
+      }
+      return true;
+    });
+
+    // 右键快速复制/粘贴（参考 PN300 便捷交互）
+    pane.addEventListener('contextmenu', async (ev) => {
+      ev.preventDefault();
+      const sel = term.getSelection();
+      if (sel) {
+        await navigator.clipboard.writeText(sel);
+        term.clearSelection();
+      } else {
+        const text = await navigator.clipboard.readText();
+        if (text) api.writeSession(sessionId, text);
+      }
+      term.focus();
+    });
 
     term.onData((data) => {
       api.writeSession(sessionId, data);
@@ -391,7 +435,6 @@
     }
   }
 
-  // 工具栏画面适配模式切换
   $('resize-mode-select').addEventListener('change', () => {
     const mode = $('resize-mode-select').value;
     const session = state.sessions.get(state.activeSessionId);
@@ -402,7 +445,6 @@
     }
   });
 
-  // 工具栏编码实时切换
   $('encoding-select').addEventListener('change', async () => {
     const enc = $('encoding-select').value;
     const session = state.sessions.get(state.activeSessionId);
@@ -635,6 +677,10 @@
     showModal('modal-macros');
   }
 
+  $('btn-preset-tiptop').addEventListener('click', () => {
+    renderMacroEditorRows(TIPTOP_ERP_MACROS);
+  });
+
   $('btn-reset-macros').addEventListener('click', () => {
     renderMacroEditorRows(VT200_DEFAULT_MACROS);
   });
@@ -653,38 +699,160 @@
     closeAllModals();
   });
 
-  // 设置弹窗
-  function openSettingsModal() {
-    $('set-fontfamily').value = state.settings.fontFamily || '';
-    $('set-fontsize').value = state.settings.fontSize || 15;
-    $('set-scrollback').value = state.settings.scrollback || 5000;
-    $('set-termtype').value = state.settings.termType || 'vt200';
-    $('set-encoding').value = state.settings.encoding || 'utf8';
-    $('set-resize-mode').value = state.settings.resizeMode || 'auto';
-    $('set-show-fnbar').checked = state.settings.showFunctionBar !== false;
-    showModal('modal-settings');
+  // 《字体与颜色设置》逻辑（含实时范例预览、套用、取消回滚）
+  function updateFontColorPreview() {
+    const preview = $('font-color-preview');
+    const baseTheme = state.themes[state.settings.theme] || Object.values(state.themes)[0] || {};
+    const fg = $('fg-preset').value || $('set-custom-fg').dataset.active === '1'
+      ? ($('fg-preset').value || $('set-custom-fg').value)
+      : (baseTheme.foreground || '#c0c0c0');
+    const bg = $('bg-preset').value || $('set-custom-bg').dataset.active === '1'
+      ? ($('bg-preset').value || $('set-custom-bg').value)
+      : (baseTheme.background || '#000000');
+
+    preview.style.fontFamily = $('set-fontfamily').value || 'Consolas, monospace';
+    preview.style.fontSize = `${Math.min(24, Math.max(12, Number($('set-fontsize').value) || 16))}px`;
+    preview.style.color = fg;
+    preview.style.backgroundColor = bg;
   }
 
-  $('settings-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    state.settings = await api.saveSettings({
+  function toggleSizeModeFields() {
+    const isAuto = $('size-mode-auto').checked;
+    $('set-resize-mode').disabled = !isAuto;
+    $('set-fontsize').disabled = isAuto;
+  }
+
+  function readSettingsFormValues() {
+    const isAuto = $('size-mode-auto').checked;
+    const fgVal = $('fg-preset').value || ($('set-custom-fg').dataset.active === '1' ? $('set-custom-fg').value : '');
+    const bgVal = $('bg-preset').value || ($('set-custom-bg').dataset.active === '1' ? $('set-custom-bg').value : '');
+
+    return {
       fontFamily: $('set-fontfamily').value,
       fontSize: Number($('set-fontsize').value) || 15,
       scrollback: Number($('set-scrollback').value) || 5000,
       termType: $('set-termtype').value,
       encoding: $('set-encoding').value,
-      resizeMode: $('set-resize-mode').value,
+      resizeMode: isAuto ? $('set-resize-mode').value : 'fit',
+      customFg: fgVal,
+      customBg: bgVal,
+      backspaceMode: $('set-backspace').value,
       showFunctionBar: $('set-show-fnbar').checked,
-    });
+    };
+  }
+
+  function openSettingsModal() {
+    state.settingsSnapshot = JSON.parse(JSON.stringify(state.settings));
+    const baseTheme = state.themes[state.settings.theme] || Object.values(state.themes)[0] || {};
+
+    $('set-fontfamily').value = state.settings.fontFamily || '';
+    $('font-preset-list').value = state.settings.fontFamily || '';
+    $('set-fontsize').value = String(state.settings.fontSize || 15);
+    $('set-scrollback').value = state.settings.scrollback || 5000;
+    $('set-termtype').value = state.settings.termType || 'vt200';
+    $('set-encoding').value = state.settings.encoding || 'utf8';
+    $('set-backspace').value = state.settings.backspaceMode || 'del';
+    $('set-show-fnbar').checked = state.settings.showFunctionBar !== false;
+
+    const rMode = state.settings.resizeMode || 'auto';
+    if (rMode === 'fit') {
+      $('size-mode-fixed').checked = true;
+    } else {
+      $('size-mode-auto').checked = true;
+      $('set-resize-mode').value = rMode;
+    }
+
+    const cfgFg = state.settings.customFg || '';
+    const cfgBg = state.settings.customBg || '';
+    $('fg-preset').value = cfgFg;
+    $('bg-preset').value = cfgBg;
+    $('set-custom-fg').dataset.active = cfgFg ? '1' : '0';
+    $('set-custom-bg').dataset.active = cfgBg ? '1' : '0';
+    $('set-custom-fg').value = cfgFg || baseTheme.foreground || '#c0c0c0';
+    $('set-custom-bg').value = cfgBg || baseTheme.background || '#000000';
+
+    toggleSizeModeFields();
+    updateFontColorPreview();
+    showModal('modal-settings');
+  }
+
+  $('font-preset-list').addEventListener('change', () => {
+    if ($('font-preset-list').value) {
+      $('set-fontfamily').value = $('font-preset-list').value;
+      updateFontColorPreview();
+    }
+  });
+  $('set-fontfamily').addEventListener('input', updateFontColorPreview);
+  $('set-fontsize').addEventListener('change', updateFontColorPreview);
+  $('size-mode-auto').addEventListener('change', toggleSizeModeFields);
+  $('size-mode-fixed').addEventListener('change', toggleSizeModeFields);
+
+  $('fg-preset').addEventListener('change', () => {
+    const val = $('fg-preset').value;
+    $('set-custom-fg').dataset.active = val ? '1' : '0';
+    if (val) $('set-custom-fg').value = val;
+    updateFontColorPreview();
+  });
+  $('bg-preset').addEventListener('change', () => {
+    const val = $('bg-preset').value;
+    $('set-custom-bg').dataset.active = val ? '1' : '0';
+    if (val) $('set-custom-bg').value = val;
+    updateFontColorPreview();
+  });
+  $('set-custom-fg').addEventListener('input', () => {
+    $('fg-preset').value = '';
+    $('set-custom-fg').dataset.active = '1';
+    updateFontColorPreview();
+  });
+  $('set-custom-bg').addEventListener('input', () => {
+    $('bg-preset').value = '';
+    $('set-custom-bg').dataset.active = '1';
+    updateFontColorPreview();
+  });
+
+  $('btn-reset-custom-colors').addEventListener('click', () => {
+    const baseTheme = state.themes[state.settings.theme] || Object.values(state.themes)[0] || {};
+    $('fg-preset').value = '';
+    $('bg-preset').value = '';
+    $('set-custom-fg').dataset.active = '0';
+    $('set-custom-bg').dataset.active = '0';
+    $('set-custom-fg').value = baseTheme.foreground || '#c0c0c0';
+    $('set-custom-bg').value = baseTheme.background || '#000000';
+    updateFontColorPreview();
+  });
+
+  async function applySettingsPatch(patch) {
+    state.settings = await api.saveSettings(patch);
     renderFnStrip();
+    if (patch.resizeMode && patch.resizeMode !== 'auto') {
+      for (const s of state.sessions.values()) {
+        s.resizeMode = patch.resizeMode;
+      }
+    }
     applyThemeToSessions(state.settings.theme);
     updateStatusBar();
+  }
+
+  $('btn-settings-apply').addEventListener('click', async () => {
+    await applySettingsPatch(readSettingsFormValues());
+  });
+
+  $('btn-settings-cancel').addEventListener('click', async () => {
+    if (state.settingsSnapshot) {
+      await applySettingsPatch(state.settingsSnapshot);
+    }
+    closeAllModals();
+  });
+
+  $('settings-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await applySettingsPatch(readSettingsFormValues());
     closeAllModals();
   });
 
   $('theme-select').addEventListener('change', async () => {
     const theme = $('theme-select').value;
-    state.settings = await api.saveSettings({ theme });
+    state.settings = await api.saveSettings({ theme, customFg: '', customBg: '' });
     applyThemeToSessions(theme);
   });
 
@@ -694,6 +862,74 @@
       state.themes = res.themes;
       renderThemeSelect();
       alert(`成功从 COLOR.INI 导入 ${res.importedCount} 套配色方案！`);
+    }
+  });
+
+  // 《设定打印到文件》逻辑
+  function openPrintModal() {
+    const p = state.settings.printToFile || {};
+    $('print-enabled').checked = p.enabled !== false;
+    const tr = p.transcode || 'raw';
+    const trEl = document.querySelector(`input[name="print-transcode"][value="${tr}"]`);
+    if (trEl) trEl.checked = true;
+
+    const tg = p.targetMode || 'temp';
+    const tgEl = document.querySelector(`input[name="print-target"][value="${tg}"]`);
+    if (tgEl) tgEl.checked = true;
+    $('print-filepath').value = p.filePath || 'D:\\ERP.xls';
+
+    const af = p.afterSave || 'notify';
+    const afEl = document.querySelector(`input[name="print-after"][value="${af}"]`);
+    if (afEl) afEl.checked = true;
+    $('print-launch-prog').value = p.launchProgram || '';
+
+    showModal('modal-print');
+  }
+
+  $('btn-browse-print-file').addEventListener('click', async () => {
+    const picked = await api.browseSavePrintFile($('print-filepath').value);
+    if (picked) {
+      $('print-filepath').value = picked;
+      document.querySelector('input[name="print-target"][value="file"]').checked = true;
+    }
+  });
+
+  $('btn-browse-program').addEventListener('click', async () => {
+    const picked = await api.browseLaunchProgram();
+    if (picked) {
+      $('print-launch-prog').value = picked;
+      document.querySelector('input[name="print-after"][value="launch"]').checked = true;
+    }
+  });
+
+  $('print-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const transcode = document.querySelector('input[name="print-transcode"]:checked')?.value || 'raw';
+    const targetMode = document.querySelector('input[name="print-target"]:checked')?.value || 'temp';
+    const afterSave = document.querySelector('input[name="print-after"]:checked')?.value || 'notify';
+
+    state.settings = await api.saveSettings({
+      printToFile: {
+        enabled: $('print-enabled').checked,
+        transcode,
+        targetMode,
+        filePath: $('print-filepath').value.trim(),
+        afterSave,
+        launchProgram: $('print-launch-prog').value.trim(),
+      },
+    });
+    closeAllModals();
+  });
+
+  $('btn-print-open-file').addEventListener('click', async () => {
+    if (state.lastPrintedFile) {
+      await api.openPathExternal(state.lastPrintedFile);
+    }
+  });
+
+  $('btn-print-open-dir').addEventListener('click', async () => {
+    if (state.lastPrintedFile) {
+      await api.showItemInFolder(state.lastPrintedFile);
     }
   });
 
@@ -799,6 +1035,9 @@
           updateStatusBar();
         }
         break;
+      case 'open-print-settings':
+        openPrintModal();
+        break;
       case 'import-color-ini':
         $('btn-import-ini').click();
         break;
@@ -854,12 +1093,27 @@
   $('btn-paste').addEventListener('click', () => handleAction('paste'));
   $('btn-clear').addEventListener('click', () => handleAction('clear-screen'));
   $('btn-log').addEventListener('click', () => handleAction('toggle-log'));
+  $('btn-print-settings').addEventListener('click', () => handleAction('open-print-settings'));
   $('btn-macros').addEventListener('click', () => handleAction('open-macros'));
   $('btn-settings').addEventListener('click', () => handleAction('open-settings'));
   $('btn-lock').addEventListener('click', () => handleAction('lock-vault'));
 
   window.addEventListener('keydown', (e) => {
     if (!$('lock-overlay').classList.contains('hidden')) return;
+    // Alt+X 复制 / Alt+V 粘贴（兼容 PN300 习惯）
+    if (e.altKey && !e.ctrlKey && !e.shiftKey) {
+      const k = e.key.toLowerCase();
+      if (k === 'x') {
+        e.preventDefault();
+        handleAction('copy');
+        return;
+      }
+      if (k === 'v') {
+        e.preventDefault();
+        handleAction('paste');
+        return;
+      }
+    }
     if (e.key.startsWith('F') && /^F([1-9]|1[0-9]|20)$/.test(e.key)) {
       const idx = Number(e.key.slice(1)) - 1;
       if (state.macros[idx] && state.activeSessionId && $('modal-backdrop').classList.contains('hidden')) {
@@ -883,7 +1137,7 @@
       session.connectedAt = Date.now();
     }
     if (status === 'disconnected') {
-      session.term.writeln(`\r\n\x1b[33m[StarTerm] ${message}\x1b[0m`);
+      session.term.writeln(`\r\n\x1b[33m[StarTerm] ${message}（按 Enter 可快速重新连接）\x1b[0m`);
     }
     renderTabs();
     updateStatusBar();
@@ -893,6 +1147,19 @@
     const session = state.sessions.get(sessionId);
     if (session) {
       session.term.writeln(`\r\n\x1b[31m[错误] ${message}\x1b[0m`);
+    }
+  });
+
+  api.onPrintSaved(({ sessionId, filePath, bytes, afterSave }) => {
+    state.lastPrintedFile = filePath;
+    const session = state.sessions.get(sessionId);
+    if (session) {
+      session.statusMessage = `打印报表已保存：${filePath} (${bytes} 字节)`;
+      updateStatusBar();
+    }
+    if (afterSave === 'notify') {
+      $('print-done-info').innerHTML = `报表数据已成功写入以下文件：<br/><strong>${escapeHtml(filePath)}</strong><br/>文件大小：${bytes} 字节`;
+      showModal('modal-print-done');
     }
   });
 

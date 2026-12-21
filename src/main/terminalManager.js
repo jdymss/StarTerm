@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const iconv = require('iconv-lite');
 const { Client: SSHClient } = require('ssh2');
+const { PrintCaptureStream, saveCapturedPrintJob } = require('./printCapture');
 
 /**
  * 终端会话管理与协议引擎（支持 SSH2 与 Telnet，支持多字符集流式转码）
@@ -167,11 +168,13 @@ function parseTelnetStream(chunk, options = {}) {
 }
 
 class TerminalManager {
-  constructor({ onData, onStatus, onError, logDir }) {
+  constructor({ onData, onStatus, onError, onPrintSaved, getPrintSettings, logDir }) {
     this.sessions = new Map();
     this.onData = onData;
     this.onStatus = onStatus;
     this.onError = onError;
+    this.onPrintSaved = onPrintSaved;
+    this.getPrintSettings = getPrintSettings || (() => ({ enabled: true }));
     this.logDir = logDir;
     if (this.logDir) {
       fs.mkdirSync(this.logDir, { recursive: true });
@@ -210,7 +213,36 @@ class TerminalManager {
     if (!session) return null;
     session.encoding = normalizeEncoding(encoding);
     session.decoder = iconv.getDecoder(session.encoding);
+    if (session.printStream) {
+      session.printStream.setEncoding(session.encoding);
+    }
     return session.encoding;
+  }
+
+  _createPrintStream(sessionId, getSession) {
+    return new PrintCaptureStream({
+      encoding: getSession().encoding,
+      onDisplayBytes: (buf) => {
+        const s = getSession();
+        const text = this._decodeChunk(s, buf);
+        if (text) {
+          this._writeLog(s, text);
+          this.onData(sessionId, text);
+        }
+      },
+      onPrintComplete: (rawBuffer) => {
+        const s = getSession();
+        try {
+          const printCfg = this.getPrintSettings();
+          const result = saveCapturedPrintJob(rawBuffer, s.encoding, printCfg);
+          if (this.onPrintSaved) {
+            this.onPrintSaved(sessionId, result);
+          }
+        } catch (err) {
+          this.onError(sessionId, `保存打印文件失败：${err.message}`);
+        }
+      },
+    });
   }
 
   _connectSsh(sessionId, cfg) {
@@ -225,11 +257,13 @@ class TerminalManager {
       termType: cfg.termType,
       encoding: cfg.encoding,
       decoder: iconv.getDecoder(cfg.encoding),
+      printStream: null,
       conn,
       stream: null,
       logStream: null,
       closed: false,
     };
+    session.printStream = this._createPrintStream(sessionId, () => session);
     this.sessions.set(sessionId, session);
     this.onStatus(sessionId, 'connecting', `正在连接 SSH ${cfg.host}:${session.port}...`);
 
@@ -246,10 +280,15 @@ class TerminalManager {
           this.onStatus(sessionId, 'connected', `已连接 SSH (${cfg.username || ''}@${cfg.host})`);
 
           stream.on('data', (chunk) => {
-            const text = this._decodeChunk(session, chunk);
-            if (text) {
-              this._writeLog(session, text);
-              this.onData(sessionId, text);
+            const printCfg = this.getPrintSettings();
+            if (printCfg && printCfg.enabled === false) {
+              const text = this._decodeChunk(session, chunk);
+              if (text) {
+                this._writeLog(session, text);
+                this.onData(sessionId, text);
+              }
+            } else {
+              session.printStream.push(chunk);
             }
           });
 
@@ -262,6 +301,7 @@ class TerminalManager {
           });
 
           stream.on('close', () => {
+            session.printStream.flush();
             const tail = session.decoder.end();
             if (tail) {
               this._writeLog(session, tail);
@@ -319,10 +359,12 @@ class TerminalManager {
       termType: cfg.termType,
       encoding: cfg.encoding,
       decoder: iconv.getDecoder(cfg.encoding),
+      printStream: null,
       socket,
       logStream: null,
       closed: false,
     };
+    session.printStream = this._createPrintStream(sessionId, () => session);
     this.sessions.set(sessionId, session);
     this.onStatus(sessionId, 'connecting', `正在连接 Telnet ${cfg.host}:${session.port}...`);
 
@@ -355,10 +397,15 @@ class TerminalManager {
         socket.write(reply);
       }
       if (output.length > 0) {
-        const text = this._decodeChunk(session, output);
-        if (text) {
-          this._writeLog(session, text);
-          this.onData(sessionId, text);
+        const printCfg = this.getPrintSettings();
+        if (printCfg && printCfg.enabled === false) {
+          const text = this._decodeChunk(session, output);
+          if (text) {
+            this._writeLog(session, text);
+            this.onData(sessionId, text);
+          }
+        } else {
+          session.printStream.push(output);
         }
       }
     });
@@ -376,6 +423,7 @@ class TerminalManager {
 
     socket.on('close', () => {
       if (!session.closed) {
+        session.printStream.flush();
         const tail = session.decoder.end();
         if (tail) {
           this._writeLog(session, tail);

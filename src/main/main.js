@@ -2,7 +2,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { app, BrowserWindow, Menu, ipcMain, dialog, screen } = require('electron');
+const { execFile } = require('child_process');
+const { app, BrowserWindow, Menu, ipcMain, dialog, screen, shell } = require('electron');
 const { VaultManager } = require('./vault');
 const { TerminalManager, expandMacroCommand } = require('./terminalManager');
 const { DEFAULT_SCHEMES, parseColorIni } = require('./colorParser');
@@ -33,6 +34,7 @@ function buildChineseMenu() {
         { label: '打开电话簿...', accelerator: 'CmdOrCtrl+D', click: () => sendAction('open-directory') },
         { type: 'separator' },
         { label: '开启/停止会话日志', accelerator: 'CmdOrCtrl+L', click: () => sendAction('toggle-log') },
+        { label: '打印到文件设置...', click: () => sendAction('open-print-settings') },
         { label: '导入 COLOR.INI 配色...', click: () => sendAction('import-color-ini') },
         { type: 'separator' },
         { label: '断开当前连接', accelerator: 'CmdOrCtrl+W', click: () => sendAction('disconnect-active') },
@@ -59,7 +61,7 @@ function buildChineseMenu() {
     {
       label: '选项(&O)',
       submenu: [
-        { label: '终端外观与配色设置', click: () => sendAction('open-settings') },
+        { label: '字体与颜色设置...', click: () => sendAction('open-settings') },
         { label: '编辑功能键 (F1-F20 / PF1-PF4)', click: () => sendAction('open-macros') },
         { label: '显示/隐藏功能键栏', click: () => sendAction('toggle-function-bar') },
         { label: '切换画面适配模式 (80×24铺满 / 自由行列)', click: () => sendAction('toggle-resize-mode') },
@@ -122,6 +124,39 @@ function registerIpcHandlers() {
 
   ipcMain.handle('settings:get', () => vault.getSettings());
   ipcMain.handle('settings:save', (_, partial) => vault.saveSettings(partial));
+
+  ipcMain.handle('dialog:browse-print-file', async (_, defaultPath) => {
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: '选择打印输出档案路径',
+      defaultPath: defaultPath || 'ERP.xls',
+      filters: [
+        { name: 'Excel / 表格文件', extensions: ['xls', 'csv', 'txt'] },
+        { name: '所有文件', extensions: ['*'] },
+      ],
+    });
+    return res.canceled ? null : res.filePath;
+  });
+
+  ipcMain.handle('dialog:browse-program', async () => {
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: '选择存档后要启动的程序',
+      properties: ['openFile'],
+      filters: [
+        { name: '可执行程序', extensions: ['exe', 'bat', 'cmd', 'app', '*'] },
+      ],
+    });
+    return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0];
+  });
+
+  ipcMain.handle('shell:open-path', async (_, filePath) => {
+    if (!filePath) return '';
+    return shell.openPath(filePath);
+  });
+
+  ipcMain.handle('shell:show-in-folder', (_, filePath) => {
+    if (filePath) shell.showItemInFolder(filePath);
+    return true;
+  });
 
   ipcMain.handle('themes:list', () => ({
     ...DEFAULT_SCHEMES,
@@ -238,11 +273,32 @@ app.whenReady().then(() => {
   vault = new VaultManager(dataDir);
   terminalManager = new TerminalManager({
     logDir: path.join(dataDir, 'logs'),
+    getPrintSettings: () => vault.getSettings().printToFile,
     onData: (sessionId, data) => sendToRenderer('terminal:data', { sessionId, data }),
     onStatus: (sessionId, status, message) =>
       sendToRenderer('terminal:status', { sessionId, status, message }),
     onError: (sessionId, message) =>
       sendToRenderer('terminal:error', { sessionId, message }),
+    onPrintSaved: (sessionId, result) => {
+      sendToRenderer('terminal:print-saved', { sessionId, ...result });
+      if (result.afterSave === 'launch' && result.launchProgram) {
+        try {
+          execFile(result.launchProgram, [result.filePath], { shell: false }, (err) => {
+            if (err) {
+              sendToRenderer('terminal:error', {
+                sessionId,
+                message: `启动指定程序失败：${err.message}`,
+              });
+            }
+          });
+        } catch (err) {
+          sendToRenderer('terminal:error', {
+            sessionId,
+            message: `启动指定程序失败：${err.message}`,
+          });
+        }
+      }
+    },
   });
 
   // 尝试加载内置参考目录里的 COLOR.INI（如果存在）

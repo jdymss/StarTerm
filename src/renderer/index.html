@@ -26,6 +26,7 @@
         <button id="btn-paste" class="nt-btn" title="粘贴到终端">📥 粘贴</button>
         <button id="btn-clear" class="nt-btn" title="清除屏幕 (Ctrl+K)">🧹 清屏</button>
         <button id="btn-log" class="nt-btn" title="开启/停止会话日志 (Ctrl+L)">📝 日志</button>
+        <button id="btn-print-settings" class="nt-btn" title="设定打印到文件 (ESC[5i 透传导出)">🖨️ 打印导出</button>
       </div>
 
       <div class="toolbar-sep"></div>
@@ -40,7 +41,7 @@
           <option value="latin1">ISO-8859-1</option>
         </select>
         <label class="toolbar-label" for="resize-mode-select">画面:</label>
-        <select id="resize-mode-select" class="nt-select nt-select-compact" title="切换终端窗口适配方式：80×24 铺满字体随窗口放大，适合 ERP/Telnet；自由行列适合 SSH">
+        <select id="resize-mode-select" class="nt-select nt-select-compact" title="切换终端窗口适配方式">
           <option value="fixed80x24">80×24 铺满</option>
           <option value="fixed80x25">80×25 铺满</option>
           <option value="fit">自由行列</option>
@@ -53,12 +54,12 @@
 
       <div class="toolbar-group">
         <button id="btn-macros" class="nt-btn" title="编辑 F1-F20 / PF1-PF4 功能键">⌨️ 功能键</button>
-        <button id="btn-settings" class="nt-btn" title="终端外观与参数设置">⚙️ 设置</button>
+        <button id="btn-settings" class="nt-btn" title="字体与颜色设置">🎨 字体颜色</button>
         <button id="btn-lock" class="nt-btn" title="锁定客户端 / 主密码">🔒 安全锁</button>
       </div>
     </header>
 
-    <!-- 参考 TCP-Pro / NetTerm 经典顶部超薄单行功能键条 -->
+    <!-- 顶部超薄自适应功能键条 (F1-F20 / PF1-PF4) -->
     <section id="fn-strip" class="fn-strip" aria-label="功能键条"></section>
 
     <!-- 多会话标签栏 -->
@@ -72,13 +73,13 @@
       <div id="empty-welcome" class="welcome-panel">
         <div class="welcome-card">
           <div class="welcome-logo">StarTerm 桌面终端</div>
-          <p class="welcome-sub">致敬经典 NetTerm 5.4 · 支持 SSH2 / Telnet (UTF-8 / BIG5 / GBK) 多标签终端与 VT200 仿真</p>
+          <p class="welcome-sub">支持 SSH2 / Telnet (UTF-8 / BIG5 / GBK)、VT200 80×24 自适应铺满与透传打印导出</p>
           <div class="welcome-actions">
             <button id="welcome-btn-dir" class="nt-primary-btn">📒 打开电话簿连接</button>
             <button id="welcome-btn-quick" class="nt-btn">⚡ 快速连接主机</button>
           </div>
           <div class="welcome-tips">
-            <div>快捷键：<code>Ctrl+D</code> 电话簿 · <code>Ctrl+N</code> 快速连接 · <code>F1–F12</code> 标准终端功能键</div>
+            <div>快捷键：<code>Ctrl+D</code> 电话簿 · <code>Ctrl+N</code> 快速连接 · 断线后按 <code>Enter</code> 重连</div>
           </div>
         </div>
       </div>
@@ -168,6 +169,7 @@
               <select id="site-termtype" class="nt-select">
                 <option value="xterm-256color">xterm-256color</option>
                 <option value="vt200">vt200 (ERP 常用)</option>
+                <option value="NetTerm ANSI">NetTerm ANSI</option>
                 <option value="vt100">vt100</option>
                 <option value="ansi">ansi</option>
               </select>
@@ -230,6 +232,7 @@
             <select id="quick-termtype" class="nt-select">
               <option value="xterm-256color">xterm-256color</option>
               <option value="vt200">vt200 (ERP 常用)</option>
+              <option value="NetTerm ANSI">NetTerm ANSI</option>
               <option value="vt100">vt100</option>
               <option value="ansi">ansi</option>
             </select>
@@ -256,7 +259,7 @@
           </div>
         </div>
         <div id="quick-telnet-warn" class="warn-banner hidden">
-          ⚠️ Telnet 为明文传输协议。连接老式 ERP / UNIX 主机若遇到中文乱码，请选择 BIG5 或 GBK 编码（连线后亦可在顶部工具栏即时切换）。
+          ⚠️ Telnet 为明文传输协议。连接老式 ERP / UNIX 主机若遇到中文乱码，请选择 BIG5 或 GBK 编码。
         </div>
         <div class="form-actions">
           <div class="spacer"></div>
@@ -267,16 +270,17 @@
     </div>
 
     <!-- 功能键编辑器 -->
-    <div id="modal-macros" class="nt-dialog hidden" style="width: 720px;">
+    <div id="modal-macros" class="nt-dialog hidden" style="width: 740px;">
       <div class="dialog-titlebar">
         <span>⌨️ 功能键配置 (F1 - F20 / PF1 - PF4)</span>
         <button class="dialog-close" data-close="modal-macros">✕</button>
       </div>
       <form id="macros-form" class="dialog-body">
-        <p class="hint-text">默认发送标准 VT200 控制键序列（如 <code>\e[11~</code>、<code>\eOP</code>），也可自定义命令（支持 <code>\r</code> 回车、<code>\n</code> 换行、<code>^C</code> 中断）。</p>
+        <p class="hint-text">TipTop ERP 常用 F1–F4 为 <code>\eOP</code>～<code>\eOS</code>；标准 VT200 为 <code>\e[11~</code>～<code>\e[14~</code>（也支持自定义文本指令）。</p>
         <div id="macros-editor-list" class="macros-editor-list"></div>
         <div class="form-actions">
-          <button type="button" id="btn-reset-macros" class="nt-btn">恢复 VT200 默认键码</button>
+          <button type="button" id="btn-preset-tiptop" class="nt-btn">套用 TipTop ERP 键位</button>
+          <button type="button" id="btn-reset-macros" class="nt-btn">套用标准 VT200 键位</button>
           <div class="spacer"></div>
           <button type="button" class="nt-btn" data-close="modal-macros">取消</button>
           <button type="submit" class="nt-primary-btn">保存功能键</button>
@@ -284,69 +288,250 @@
       </form>
     </div>
 
-    <!-- 终端设置 -->
-    <div id="modal-settings" class="nt-dialog hidden" style="width: 460px;">
+    <!-- 参考图一：经典《字体及颜色》综合设置窗口 -->
+    <div id="modal-settings" class="nt-dialog hidden" style="width: 650px;">
       <div class="dialog-titlebar">
-        <span>⚙️ 终端外观与参数设置</span>
+        <span>🎨 字体与颜色设置</span>
         <button class="dialog-close" data-close="modal-settings">✕</button>
       </div>
       <form id="settings-form" class="dialog-body">
-        <div class="form-row">
-          <label>终端字体</label>
-          <input id="set-fontfamily" type="text" class="nt-input" />
-        </div>
-        <div class="form-row-2">
-          <div class="form-row">
-            <label>字号 (px)</label>
-            <input id="set-fontsize" type="number" class="nt-input" min="10" max="28" />
+        <div class="fc-layout">
+          <div class="fc-main">
+            <!-- 上半部分：字体列表 + 字形大小 -->
+            <div class="fc-top-grid">
+              <div class="fc-col">
+                <label class="fc-label" for="set-fontfamily">字体(F):</label>
+                <input id="set-fontfamily" type="text" class="nt-input" />
+                <select id="font-preset-list" class="nt-listbox" size="7">
+                  <option value='Consolas, "NSimSun", "MingLiU", monospace'>Consolas + 新宋体/细明体 (推荐)</option>
+                  <option value='"MingLiU", "NSimSun", Consolas, monospace'>MingLiU (细明体 · 2:1 严格对齐)</option>
+                  <option value='"DFKai-SB", "NSimSun", Consolas, monospace'>DFKai-SB (标楷体 · 繁体 ERP)</option>
+                  <option value='"PMingLiU", "NSimSun", monospace'>PMingLiU (新细明体)</option>
+                  <option value='"NSimSun", "SimSun", Consolas, monospace'>NSimSun (新宋体 · 简体对齐)</option>
+                  <option value='"YouYuan", "NSimSun", monospace'>YouYuan (幼圆)</option>
+                  <option value='"Microsoft YaHei Mono", Consolas, monospace'>Microsoft YaHei Mono</option>
+                  <option value='"Courier New", "NSimSun", monospace'>Courier New</option>
+                  <option value='"Cascadia Mono", Consolas, "NSimSun", monospace'>Cascadia Mono</option>
+                </select>
+              </div>
+
+              <fieldset class="nt-fieldset">
+                <legend>字形大小与画面适配</legend>
+                <label class="radio-row">
+                  <input type="radio" name="size-mode" value="auto" id="size-mode-auto" checked />
+                  <span>根据窗口大小自动调整</span>
+                </label>
+                <div class="sub-field">
+                  <label for="set-resize-mode">自动铺满规格:</label>
+                  <select id="set-resize-mode" class="nt-select">
+                    <option value="auto">智能匹配 (Telnet 80×24 铺满 / SSH 自由)</option>
+                    <option value="fixed80x24">固定 80×24 自适应铺满窗口</option>
+                    <option value="fixed80x25">固定 80×25 自适应铺满窗口</option>
+                  </select>
+                </div>
+                <label class="radio-row" style="margin-top:6px;">
+                  <input type="radio" name="size-mode" value="fit" id="size-mode-fixed" />
+                  <span>固定字号大小 (自由行列)</span>
+                </label>
+                <div class="sub-field">
+                  <select id="set-fontsize" class="nt-select">
+                    <option value="12">12 px (紧凑)</option>
+                    <option value="13">13 px</option>
+                    <option value="14">14 px</option>
+                    <option value="15">15 px (标准)</option>
+                    <option value="16">16 px</option>
+                    <option value="18">18 px (大字)</option>
+                    <option value="20">20 px</option>
+                    <option value="22">22 px</option>
+                    <option value="24">24 px (超大)</option>
+                  </select>
+                </div>
+                <div class="form-row-2" style="margin-top:8px;">
+                  <div class="form-row">
+                    <label>默认仿真</label>
+                    <select id="set-termtype" class="nt-select">
+                      <option value="vt200">vt200</option>
+                      <option value="NetTerm ANSI">NetTerm ANSI</option>
+                      <option value="xterm-256color">xterm-256color</option>
+                      <option value="vt100">vt100</option>
+                    </select>
+                  </div>
+                  <div class="form-row">
+                    <label>默认编码</label>
+                    <select id="set-encoding" class="nt-select">
+                      <option value="utf8">UTF-8</option>
+                      <option value="big5">BIG5 (繁体)</option>
+                      <option value="gbk">GBK (简体)</option>
+                      <option value="gb18030">GB18030</option>
+                    </select>
+                  </div>
+                </div>
+              </fieldset>
+            </div>
+
+            <!-- 下半部分：前景色/背景色 + 实时范例预览 -->
+            <div class="fc-bottom-grid">
+              <div class="fc-col">
+                <div class="color-pick-row">
+                  <label>前景颜色(C):</label>
+                  <select id="fg-preset" class="nt-select">
+                    <option value="">跟随所选配色方案</option>
+                    <option value="#c0c0c0">37 经典浅灰</option>
+                    <option value="#00ff00">32 亮绿色</option>
+                    <option value="#00ff80">32 柔和翠绿</option>
+                    <option value="#ffffff">97 纯白色</option>
+                    <option value="#ffff00">93 亮黄色</option>
+                    <option value="#00ffff">36 亮青色</option>
+                    <option value="#e2e8f0">暗夜银白</option>
+                  </select>
+                  <input id="set-custom-fg" type="color" class="nt-color-input" title="自定义前景色" />
+                </div>
+                <div class="color-pick-row">
+                  <label>背景颜色(B):</label>
+                  <select id="bg-preset" class="nt-select">
+                    <option value="">跟随所选配色方案</option>
+                    <option value="#000000">40 纯黑色</option>
+                    <option value="#008080">46 经典青色</option>
+                    <option value="#002838">水族馆深蓝</option>
+                    <option value="#0f172a">深邃暗夜蓝</option>
+                    <option value="#282828">复古炭灰</option>
+                    <option value="#000080">44 经典深蓝</option>
+                  </select>
+                  <input id="set-custom-bg" type="color" class="nt-color-input" title="自定义背景色" />
+                </div>
+                <div class="color-pick-row">
+                  <label>BackSpace 键:</label>
+                  <select id="set-backspace" class="nt-select">
+                    <option value="del">DEL (\x7f · TipTop/UNIX 推荐)</option>
+                    <option value="bs">BS (\x08 · 传统退格)</option>
+                  </select>
+                </div>
+                <div class="color-pick-row">
+                  <label>回滚缓冲:</label>
+                  <input id="set-scrollback" type="number" class="nt-input" min="500" max="50000" style="width:90px;" />
+                  <label class="checkbox-label">
+                    <input id="set-show-fnbar" type="checkbox" checked />
+                    <span>显示功能键条</span>
+                  </label>
+                </div>
+              </div>
+
+              <fieldset class="nt-fieldset preview-box">
+                <legend>范例预览</legend>
+                <div id="font-color-preview" class="preview-canvas">
+                  <div>中Aa英文BbYyZz</div>
+                  <div style="font-size:0.8em; margin-top:4px;">+---- 框線對齊測試 ----+</div>
+                </div>
+              </fieldset>
+            </div>
           </div>
-          <div class="form-row">
-            <label>回滚缓冲行数</label>
-            <input id="set-scrollback" type="number" class="nt-input" min="500" max="50000" />
+
+          <!-- 右侧经典动作按钮列：确定 / 取消 / 套用 / 导入配色 -->
+          <div class="fc-actions">
+            <button type="submit" class="nt-primary-btn">确定</button>
+            <button type="button" id="btn-settings-cancel" class="nt-btn">取消</button>
+            <button type="button" id="btn-settings-apply" class="nt-btn">套用</button>
+            <div style="height:8px;"></div>
+            <button type="button" id="btn-reset-custom-colors" class="nt-btn" title="恢复主题默认前背景色">重置颜色</button>
+            <button type="button" id="btn-import-ini" class="nt-btn">导入 COLOR.INI</button>
           </div>
-        </div>
-        <div class="form-row-2">
-          <div class="form-row">
-            <label>默认终端仿真类型</label>
-            <select id="set-termtype" class="nt-select">
-              <option value="vt200">vt200</option>
-              <option value="xterm-256color">xterm-256color</option>
-              <option value="vt100">vt100</option>
-              <option value="ansi">ansi</option>
-            </select>
-          </div>
-          <div class="form-row">
-            <label>默认字符编码</label>
-            <select id="set-encoding" class="nt-select">
-              <option value="utf8">UTF-8</option>
-              <option value="big5">BIG5 (繁体中文)</option>
-              <option value="gbk">GBK (简体中文)</option>
-              <option value="gb18030">GB18030</option>
-            </select>
-          </div>
-        </div>
-        <div class="form-row">
-          <label>默认画面适配模式</label>
-          <select id="set-resize-mode" class="nt-select">
-            <option value="auto">智能匹配 (Telnet 默认 80×24 铺满，SSH 默认自由行列)</option>
-            <option value="fixed80x24">始终 80×24 自适应铺满窗口</option>
-            <option value="fixed80x25">始终 80×25 自适应铺满窗口</option>
-            <option value="fit">始终自由行列 (随窗口增减行列)</option>
-          </select>
-        </div>
-        <div class="form-row">
-          <label class="checkbox-label">
-            <input id="set-show-fnbar" type="checkbox" checked />
-            <span>在顶部显示超薄功能键条 (F1–F20 / PF1–PF4)</span>
-          </label>
-        </div>
-        <div class="form-actions">
-          <button type="button" id="btn-import-ini" class="nt-btn">导入 COLOR.INI</button>
-          <div class="spacer"></div>
-          <button type="button" class="nt-btn" data-close="modal-settings">取消</button>
-          <button type="submit" class="nt-primary-btn">应用并保存</button>
         </div>
       </form>
+    </div>
+
+    <!-- 参考图二：《设定打印到文件》弹窗 -->
+    <div id="modal-print" class="nt-dialog hidden" style="width: 520px;">
+      <div class="dialog-titlebar">
+        <span>🖨️ 设定打印到文件 (ESC[5i / \x9b5i 透传导出)</span>
+        <button class="dialog-close" data-close="modal-print">✕</button>
+      </div>
+      <form id="print-form" class="dialog-body">
+        <div class="form-row">
+          <label class="checkbox-label">
+            <input id="print-enabled" type="checkbox" checked />
+            <span>启用透传打印拦截（自动捕获主机发送的报表数据到文件，不刷乱屏幕）</span>
+          </label>
+        </div>
+
+        <fieldset class="nt-fieldset" style="margin-bottom:10px;">
+          <legend>转码</legend>
+          <label class="radio-row">
+            <input type="radio" name="print-transcode" value="raw" checked />
+            <span>所有资料不作处理，直接存入文件（原样字节）</span>
+          </label>
+          <label class="radio-row">
+            <input type="radio" name="print-transcode" value="utf8-bom" />
+            <span>转为 UTF-8 编码（带 BOM，推荐直接用 Excel 打开不乱码）</span>
+          </label>
+          <label class="radio-row">
+            <input type="radio" name="print-transcode" value="big5" />
+            <span>转为 BIG5 码（适用于传统繁体格式报表）</span>
+          </label>
+          <label class="radio-row">
+            <input type="radio" name="print-transcode" value="gbk" />
+            <span>转为 GBK 码（适用于传统简体格式报表）</span>
+          </label>
+        </fieldset>
+
+        <fieldset class="nt-fieldset" style="margin-bottom:10px;">
+          <legend>文件名称</legend>
+          <div class="radio-input-row">
+            <label class="radio-row" style="min-width:96px;">
+              <input type="radio" name="print-target" value="file" />
+              <span>指定文件名</span>
+            </label>
+            <input id="print-filepath" type="text" class="nt-input" style="flex:1;" placeholder="例如 D:\ERP.xls" />
+            <button type="button" id="btn-browse-print-file" class="nt-btn">浏览...</button>
+          </div>
+          <label class="radio-row" style="margin-top:6px;">
+            <input type="radio" name="print-target" value="temp" checked />
+            <span>临时文件名（~PN????.TMP，存放在系统临时文件目录中）</span>
+          </label>
+        </fieldset>
+
+        <fieldset class="nt-fieldset" style="margin-bottom:10px;">
+          <legend>存档后续处理</legend>
+          <label class="radio-row">
+            <input type="radio" name="print-after" value="notify" checked />
+            <span>显示消息框告知存档完成</span>
+          </label>
+          <label class="radio-row">
+            <input type="radio" name="print-after" value="silent" />
+            <span>不作任何提示（仅在状态栏记录）</span>
+          </label>
+          <div class="radio-input-row" style="margin-top:4px;">
+            <label class="radio-row" style="min-width:108px;">
+              <input type="radio" name="print-after" value="launch" />
+              <span>启动指定程序</span>
+            </label>
+            <input id="print-launch-prog" type="text" class="nt-input" style="flex:1;" placeholder="选择要打开报表的程序 (如 EXCEL.EXE)" />
+            <button type="button" id="btn-browse-program" class="nt-btn">浏览...</button>
+          </div>
+        </fieldset>
+
+        <div class="form-actions">
+          <div class="spacer"></div>
+          <button type="submit" class="nt-primary-btn">确定</button>
+          <button type="button" class="nt-btn" data-close="modal-print">取消</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- 打印完成提示弹窗 -->
+    <div id="modal-print-done" class="nt-dialog hidden" style="width: 440px;">
+      <div class="dialog-titlebar">
+        <span>✅ 打印报表存档完成</span>
+        <button class="dialog-close" data-close="modal-print-done">✕</button>
+      </div>
+      <div class="dialog-body">
+        <p id="print-done-info" style="margin:0 0 12px 0; word-break:break-all; line-height:1.6;"></p>
+        <div class="form-actions">
+          <button type="button" id="btn-print-open-file" class="nt-btn">📄 打开文件</button>
+          <button type="button" id="btn-print-open-dir" class="nt-btn">📂 打开目录</button>
+          <div class="spacer"></div>
+          <button type="button" class="nt-primary-btn" data-close="modal-print-done">确定</button>
+        </div>
+      </div>
     </div>
 
     <!-- 主密码与安全锁设置 -->
@@ -378,21 +563,21 @@
     </div>
 
     <!-- 帮助说明 -->
-    <div id="modal-help" class="nt-dialog hidden" style="width: 520px;">
+    <div id="modal-help" class="nt-dialog hidden" style="width: 540px;">
       <div class="dialog-titlebar">
-        <span>❓ 快捷键与编码使用说明</span>
+        <span>❓ 快捷键与 TipTop / 打印说明</span>
         <button class="dialog-close" data-close="modal-help">✕</button>
       </div>
       <div class="dialog-body">
         <ul class="help-list">
           <li><code>Ctrl + D</code>：打开电话簿（站点地址簿）</li>
           <li><code>Ctrl + N</code>：打开快速连接弹窗</li>
-          <li><code>Ctrl + R</code>：重新连接当前活动会话</li>
+          <li><code>Ctrl + R</code> / 断线后按 <code>Enter</code>：重新连接当前会话</li>
           <li><code>Ctrl + W</code>：断开当前活动会话</li>
-          <li><code>Ctrl + L</code>：开启 / 停止当前会话日志录制</li>
-          <li><code>Ctrl + K</code>：清除当前终端屏幕</li>
-          <li><code>F1 – F12</code>：发送标准终端功能键或自定义宏指令</li>
-          <li><strong>乱码提示</strong>：连接老式 ERP/UNIX 主机出现中文乱码时，可直接在顶部工具栏切换「编码」为 <code>BIG5</code> 或 <code>GBK</code>（立即生效）。</li>
+          <li><code>Ctrl + Shift + C</code> / <code>Alt + X</code>：复制；<code>Ctrl + Shift + V</code> / <code>Alt + V</code>：粘贴</li>
+          <li><code>右键终端画布</code>：有选中文本时自动复制，无选中时自动粘贴</li>
+          <li><strong>乱码与对齐</strong>：在工具栏切换「编码」为 <code>BIG5</code>；在「🎨 字体颜色」中可选 <code>MingLiU (细明体)</code> 或 <code>NSimSun</code> 严格对齐表格框线。</li>
+          <li><strong>ERP 打印导出</strong>：点击「🖨️ 打印导出」设定目标路径与转码，主机发 <code>ESC[5i ... ESC[4i</code> 时将自动捕获存档。</li>
         </ul>
         <div class="form-actions">
           <div class="spacer"></div>

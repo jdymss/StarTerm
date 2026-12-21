@@ -9,7 +9,7 @@ const path = require('node:path');
 const iconv = require('iconv-lite');
 
 const { parseColorIni, rgbToHex, DEFAULT_SCHEMES } = require('../src/main/colorParser');
-const { VaultManager } = require('../src/main/vault');
+const { VaultManager, TIPTOP_MACROS } = require('../src/main/vault');
 const {
   TerminalManager,
   parseTelnetStream,
@@ -17,6 +17,7 @@ const {
   normalizeEncoding,
   TELNET,
 } = require('../src/main/terminalManager');
+const { PrintCaptureStream, saveCapturedPrintJob } = require('../src/main/printCapture');
 
 test('COLOR.INI 解析器应正确转换 RGB 与 NetTerm 经典配色', () => {
   assert.equal(rgbToHex('0,128,255'), '#0080ff');
@@ -214,7 +215,115 @@ test('VaultManager 应自动将 v1.0.0 旧版默认宏迁移为 VT200 标准键�
     assert.equal(macros[0].command, '\\e[11~');
     assert.equal(macros[20].key, 'PF1');
     assert.equal(macros[20].command, '\\eOP');
+    assert.equal(TIPTOP_MACROS[2].command, '\\eOR');
   } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('PrintCaptureStream 应精确拦截 7-bit/8-bit 透传打印序列、支持跨分片且不误伤 BIG5 汉字', () => {
+  const displayed = [];
+  const printed = [];
+  const stream = new PrintCaptureStream({
+    encoding: 'big5',
+    onDisplayBytes: (b) => displayed.push(b),
+    onPrintComplete: (b) => printed.push(b),
+  });
+
+  // 正常屏幕文字 + 被跨包截断的 \x1b[5i + BIG5报表 + \x1b[4i + 后续正常文字
+  const reportBytes = iconv.encode('料號\t品名\r\nA001\t螺絲\r\n', 'big5');
+  stream.push(Buffer.concat([iconv.encode('螢幕提示', 'big5'), Buffer.from('\x1b[5', 'ascii')]));
+  stream.push(Buffer.concat([Buffer.from('i', 'ascii'), reportBytes, Buffer.from('\x1b[4', 'ascii')]));
+  stream.push(Buffer.concat([Buffer.from('i', 'ascii'), iconv.encode('完成匯出', 'big5')]));
+
+  assert.equal(iconv.decode(Buffer.concat(displayed), 'big5'), '螢幕提示完成匯出');
+  assert.equal(printed.length, 1);
+  assert.equal(iconv.decode(printed[0], 'big5'), '料號\t品名\r\nA001\t螺絲\r\n');
+
+  // 8-bit \x9b5i ... \x9b4i 拦截测试，以及前面带 BIG5 双字节含 0x9b 时不误触发
+  const displayed2 = [];
+  const printed2 = [];
+  const stream2 = new PrintCaptureStream({
+    encoding: 'big5',
+    onDisplayBytes: (b) => displayed2.push(b),
+    onPrintComplete: (b) => printed2.push(b),
+  });
+  // 假汉字首字节 0xA4 + 尾字节 0x9B + '5i' 不应被误判为打印指令
+  stream2.push(Buffer.from([0xa4, 0x9b, 0x35, 0x69]));
+  // 真正的 8-bit \x9b5i ... \x9b4i
+  stream2.push(Buffer.from('\x9b5iPRINT_OK\x9b4i', 'latin1'));
+  assert.deepEqual(Buffer.concat(displayed2), Buffer.from([0xa4, 0x9b, 0x35, 0x69]));
+  assert.equal(printed2.length, 1);
+  assert.equal(printed2[0].toString('ascii'), 'PRINT_OK');
+});
+
+test('saveCapturedPrintJob 与 Telnet 端到端透传打印应正确导出 UTF-8 BOM / BIG5 报表', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'netterm-print-test-'));
+  const targetXls = path.join(tmpDir, 'ERP.xls');
+  const rawBig5 = iconv.encode('部門\t金額\r\nTOL007\t1000\r\n', 'big5');
+
+  const savedBom = saveCapturedPrintJob(rawBig5, 'big5', {
+    transcode: 'utf8-bom',
+    targetMode: 'file',
+    filePath: targetXls,
+    afterSave: 'notify',
+  });
+  const fileBytes = fs.readFileSync(savedBom.filePath);
+  assert.deepEqual(fileBytes.subarray(0, 3), Buffer.from([0xef, 0xbb, 0xbf]));
+  assert.equal(fileBytes.subarray(3).toString('utf8'), '部門\t金額\r\nTOL007\t1000\r\n');
+
+  // 端到端 Telnet 捕获测试
+  const screenText = [];
+  let printResult = null;
+  const server = net.createServer((socket) => {
+    socket.write(Buffer.concat([
+      Buffer.from('READY\r\n\x1b[5i', 'ascii'),
+      rawBig5,
+      Buffer.from('\x1b[4iDONE\r\n', 'ascii'),
+    ]));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+
+  try {
+    let printedResolve;
+    const printedPromise = new Promise((r) => {
+      printedResolve = r;
+    });
+    const outPath = path.join(tmpDir, 'auto.xls');
+    const mgr = new TerminalManager({
+      getPrintSettings: () => ({
+        enabled: true,
+        transcode: 'raw',
+        targetMode: 'file',
+        filePath: outPath,
+        afterSave: 'silent',
+      }),
+      onData: (_, d) => screenText.push(d),
+      onStatus: () => {},
+      onError: (_, msg) => assert.fail(`Unexpected error: ${msg}`),
+      onPrintSaved: (_, res) => {
+        printResult = res;
+        printedResolve();
+      },
+    });
+
+    mgr.connect('p-test', {
+      protocol: 'telnet',
+      host: '127.0.0.1',
+      port,
+      encoding: 'big5',
+    });
+
+    await printedPromise;
+    await new Promise((r) => setTimeout(r, 50));
+
+    assert.equal(screenText.join(''), 'READY\r\nDONE\r\n');
+    assert.equal(printResult.filePath, outPath);
+    assert.deepEqual(fs.readFileSync(outPath), rawBig5);
+    mgr.disconnectAll();
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

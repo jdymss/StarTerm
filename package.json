@@ -1,6 +1,6 @@
 {
   "name": "starterm",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "StarTerm 跨平台桌面终端客户端（支持 SSH / Telnet、BIG5/GBK/UTF-8 编码、VT200 仿真与 F1-F20/PF1-PF4 功能键条）",
   "main": "src/main/main.js",
   "repository": {
