@@ -2,7 +2,7 @@
 
 跨平台桌面终端客户端，基于 **Electron + xterm.js + Node.js (`ssh2` / 原生 Telnet)** 构建。
 
-> 最新版本：**`v1.1.2`** · 下载地址：[GitHub Releases](https://github.com/jdymss/StarTerm/releases/latest)
+> 最新版本：**`v1.1.4`** · 下载地址：[GitHub Releases](https://github.com/jdymss/StarTerm/releases/latest)
 
 ## 核心特性
 
