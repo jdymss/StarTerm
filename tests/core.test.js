@@ -618,3 +618,31 @@ test('AttrStyleTransformer 应支持自定义 R/H/U 颜色映射及 3 个 TCP-Pr
   assert.equal(p1, 'ABC');
   assert.ok(p2.includes('38;2;0;128;128;48;2;0;255;0m  2'));
 });
+
+test('VaultManager 关闭主密码时应验证原密码并将凭据回切为本机加密', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'starterm-vault-disable-'));
+  try {
+    const vault = new VaultManager(tmpDir);
+    const saved = vault.saveSite({
+      name: 'ERP测试',
+      protocol: 'telnet',
+      host: '127.0.0.1',
+      port: 23,
+      username: 'user1',
+      password: 'SecretValue#1',
+    });
+    vault.setMasterPassword('MyMaster#2026');
+    assert.equal(vault.hasMasterPassword(), true);
+    assert.throws(() => vault.disableMasterPassword('WrongPass'), /验证失败/);
+    assert.equal(vault.hasMasterPassword(), true);
+    assert.equal(vault.disableMasterPassword('MyMaster#2026'), true);
+    assert.equal(vault.hasMasterPassword(), false);
+    assert.equal(vault.isLocked(), false);
+    assert.equal(vault.getSiteWithSecrets(saved.id).password, 'SecretValue#1');
+    // 落盘文件依然不得包含明文密码
+    const rawDisk = fs.readFileSync(path.join(tmpDir, 'starterm-vault.json'), 'utf8');
+    assert.ok(!rawDisk.includes('SecretValue#1'));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

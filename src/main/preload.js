@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('nettermAPI', {
   unlockVault: (password) => ipcRenderer.invoke('vault:unlock', password),
   lockVault: () => ipcRenderer.invoke('vault:lock'),
   setMasterPassword: (payload) => ipcRenderer.invoke('vault:set-master-password', payload),
+  disableMasterPassword: (currentPassword) =>
+    ipcRenderer.invoke('vault:disable-master-password', currentPassword),
 
   // 站点地址簿（电话簿）
   listSites: () => ipcRenderer.invoke('sites:list'),

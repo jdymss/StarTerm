@@ -448,6 +448,10 @@
                     <input id="set-show-fnbar" type="checkbox" checked />
                     <span>显示功能键条</span>
                   </label>
+                  <label class="checkbox-label">
+                    <input id="set-show-lockbtn" type="checkbox" checked />
+                    <span>显示安全锁</span>
+                  </label>
                 </div>
               </div>
 
@@ -742,6 +746,7 @@
           </div>
         </div>
         <div class="form-actions">
+          <button type="button" id="btn-disable-master-pw" class="nt-danger-btn" style="display:none;">关闭安全锁</button>
           <div class="spacer"></div>
           <button type="button" class="nt-btn" data-close="modal-master-password">取消</button>
           <button type="submit" class="nt-primary-btn">保存主密码</button>

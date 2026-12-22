@@ -929,6 +929,7 @@
       customBg: bgVal,
       backspaceMode: $('set-backspace').value,
       showFunctionBar: $('set-show-fnbar').checked,
+      showLockButton: $('set-show-lockbtn').checked,
     };
   }
 
@@ -944,6 +945,7 @@
     $('set-encoding').value = state.settings.encoding || 'utf8';
     $('set-backspace').value = state.settings.backspaceMode || 'del';
     $('set-show-fnbar').checked = state.settings.showFunctionBar !== false;
+    $('set-show-lockbtn').checked = state.settings.showLockButton !== false;
 
     const rMode = state.settings.resizeMode || 'auto';
     if (rMode === 'fit') {
@@ -1217,6 +1219,7 @@
   async function applySettingsPatch(patch) {
     state.settings = await api.saveSettings(patch);
     renderFnStrip();
+    $('btn-lock')?.classList.toggle('hidden', state.settings.showLockButton === false);
     if (patch.resizeMode && patch.resizeMode !== 'auto') {
       for (const s of state.sessions.values()) {
         s.resizeMode = patch.resizeMode;
@@ -1589,11 +1592,29 @@
 
   function openMasterPasswordModal() {
     $('old-pw-row').style.display = state.hasMasterPassword ? 'flex' : 'none';
+    $('btn-disable-master-pw').style.display = state.hasMasterPassword ? 'inline-flex' : 'none';
     $('mp-old').value = '';
     $('mp-new').value = '';
     $('mp-confirm').value = '';
     showModal('modal-master-password');
   }
+
+  $('btn-disable-master-pw').addEventListener('click', async () => {
+    const oldPw = $('mp-old').value;
+    if (!oldPw) {
+      alert('请先在“当前主密码”输入框中填写当前主密码，验证通过后才能关闭安全锁！');
+      $('mp-old').focus();
+      return;
+    }
+    try {
+      await api.disableMasterPassword(oldPw);
+      state.hasMasterPassword = false;
+      closeAllModals();
+      alert('已关闭主密码安全锁（站点凭据仍使用本机加密密钥保护，不会明文落盘）。');
+    } catch (err) {
+      alert(err.message);
+    }
+  });
 
   $('master-pw-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1857,6 +1878,7 @@
     $('box-width-select').value = state.settings.boxWidthMode || 'double';
     renderFnStrip();
     document.querySelector('.toolbar')?.classList.toggle('hidden', state.settings.showToolbar === false);
+    $('btn-lock')?.classList.toggle('hidden', state.settings.showLockButton === false);
     updateStatusBar();
 
     if (vaultStatus.isLocked) {

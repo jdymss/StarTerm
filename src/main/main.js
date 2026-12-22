@@ -224,6 +224,13 @@ function registerIpcHandlers() {
     return { ok: true, hasMasterPassword: true };
   });
 
+  ipcMain.handle('vault:disable-master-password', (_, currentPassword) => {
+    vault.disableMasterPassword(currentPassword);
+    debugLogger.info('vault', '主密码安全锁已关闭');
+    broadcastToWindows('vault:updated');
+    return { ok: true, hasMasterPassword: false };
+  });
+
   ipcMain.handle('sites:list', () => vault.listSites(false));
   ipcMain.handle('sites:save', (_, site) => {
     const saved = vault.saveSite(site);

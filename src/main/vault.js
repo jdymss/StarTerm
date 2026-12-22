@@ -80,6 +80,7 @@ const DEFAULT_SETTINGS = {
   backspaceMode: 'del',
   showFunctionBar: true,
   showToolbar: true,
+  showLockButton: true,
   bellSound: false,
   autoLockMinutes: 0,
   lastQuickConnect: {
@@ -232,6 +233,29 @@ class VaultManager {
     this.masterKey = newKey;
 
     // 用新密钥重加密所有站点凭据
+    this.state.sites = oldSites.map((site) => this._encodeSiteRecord(site));
+    this._saveRaw();
+    return true;
+  }
+
+  /**
+   * 关闭主密码保护：验证当前主密码后，将站点凭据回切为本机随机盐密钥 AES-256-GCM 加密（不明文落盘）
+   */
+  disableMasterPassword(currentPassword = '') {
+    if (!this.state.hasMasterPassword) {
+      return true;
+    }
+    if (!this.unlock(currentPassword)) {
+      throw new Error('当前主密码验证失败，无法关闭安全锁');
+    }
+    const oldSites = this.listSites(true);
+    this.state.hasMasterPassword = false;
+    this.state.passwordSalt = null;
+    this.state.passwordVerifier = null;
+    this.masterKey = null;
+    if (!this.state.localDeviceSalt) {
+      this.state.localDeviceSalt = crypto.randomBytes(16).toString('hex');
+    }
     this.state.sites = oldSites.map((site) => this._encodeSiteRecord(site));
     this._saveRaw();
     return true;
