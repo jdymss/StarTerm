@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('nettermAPI', {
   listSites: () => ipcRenderer.invoke('sites:list'),
   saveSite: (site) => ipcRenderer.invoke('sites:save', site),
   deleteSite: (siteId) => ipcRenderer.invoke('sites:delete', siteId),
+  revealSitePassword: (siteId) => ipcRenderer.invoke('sites:reveal-password', siteId),
 
   // 设置与打印（文件 / 本地打印机 / 网络打印机）
   getMacros: () => ipcRenderer.invoke('macros:get'),

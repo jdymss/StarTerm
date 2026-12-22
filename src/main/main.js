@@ -243,6 +243,18 @@ function registerIpcHandlers() {
     return ok;
   });
 
+  ipcMain.handle('sites:reveal-password', (_, siteId) => {
+    if (vault.isLocked()) {
+      throw new Error('客户端处于锁定状态，请先解锁主密码');
+    }
+    const site = vault.getSiteWithSecrets(siteId);
+    if (!site) {
+      throw new Error('未找到对应的站点配置');
+    }
+    debugLogger.info('vault', `用户主动查看站点密码：${site.name}`);
+    return { password: site.password || '' };
+  });
+
   ipcMain.handle('macros:get', () => vault.getMacros());
   ipcMain.handle('macros:save', (_, macros) => vault.saveMacros(macros));
 

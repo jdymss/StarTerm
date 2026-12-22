@@ -126,7 +126,23 @@
     $(modalId).classList.remove('hidden');
   }
 
+  function resetPasswordInputs() {
+    document.querySelectorAll('[data-toggle-password]').forEach((btn) => {
+      const input = $(btn.dataset.togglePassword);
+      if (!input) return;
+      input.type = 'password';
+      btn.textContent = '👁';
+      btn.title = '显示密码';
+    });
+    const sitePwd = $('site-password');
+    if (sitePwd && sitePwd.dataset.revealedSaved === '1') {
+      sitePwd.value = '';
+      sitePwd.dataset.revealedSaved = '0';
+    }
+  }
+
   function closeAllModals() {
+    resetPasswordInputs();
     $('modal-backdrop').classList.add('hidden');
     document.querySelectorAll('#modal-backdrop .nt-dialog').forEach((el) => {
       el.classList.add('hidden');
@@ -673,6 +689,14 @@
     $('site-username').value = site ? site.username : 'root';
     $('site-authtype').value = site ? site.authType : 'password';
     $('site-password').value = '';
+    $('site-password').type = 'password';
+    $('site-password').dataset.hasSavedPassword = site && site.hasPassword ? '1' : '0';
+    $('site-password').dataset.revealedSaved = '0';
+    const siteEyeBtn = document.querySelector('[data-toggle-password="site-password"]');
+    if (siteEyeBtn) {
+      siteEyeBtn.textContent = '👁';
+      siteEyeBtn.title = '显示密码';
+    }
     $('site-privatekey').value = '';
     $('site-termtype').value = site ? site.termType : 'xterm-256color';
     $('site-encoding').value = site ? (site.encoding || 'utf8') : 'utf8';
@@ -1427,16 +1451,40 @@
     }
   }
 
-  // 密码框明文/密文切换按钮
+  // 密码框明文/密文切换按钮（电话簿已保存密码支持按需向主进程解密查看）
   document.querySelectorAll('[data-toggle-password]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const targetId = btn.dataset.togglePassword;
       const input = $(targetId);
       if (!input) return;
       const showing = input.type === 'text';
-      input.type = showing ? 'password' : 'text';
-      btn.textContent = showing ? '👁' : '🙈';
-      btn.title = showing ? '显示密码' : '隐藏密码';
+      if (showing) {
+        input.type = 'password';
+        btn.textContent = '👁';
+        btn.title = '显示密码';
+        input.focus();
+        return;
+      }
+
+      if (
+        targetId === 'site-password' &&
+        !input.value &&
+        input.dataset.hasSavedPassword === '1' &&
+        $('site-id').value
+      ) {
+        try {
+          const res = await api.revealSitePassword($('site-id').value);
+          input.value = res.password || '';
+          input.dataset.revealedSaved = '1';
+        } catch (err) {
+          showSiteSaveFeedback(`读取已保存密码失败：${err.message}`, true);
+          return;
+        }
+      }
+
+      input.type = 'text';
+      btn.textContent = '🙈';
+      btn.title = '隐藏密码';
       input.focus();
     });
   });
