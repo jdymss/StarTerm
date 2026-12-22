@@ -406,9 +406,10 @@ test('cjkWidth 应正确区分 BIG5 双字节制表符展开与 VT100 单列制�
   // 箭头等其他模糊宽度字符仍为 2 列
   assert.equal(isEastAsianAmbiguousWide(0x2191), true);
   assert.equal(isEastAsianAmbiguousWide(0x0041), false);
-  // BIG5/GBK 解码出的双字节制表符展开为 2 个连续单列字符
-  assert.equal(expandCjkBoxDrawing('┌──┐'), '┌──────┐');
+  // BIG5/GBK 解码出的双字节制表符展开为 2 个连续单列字符，右角竖线保持首列与右侧 │ 严格对齐
+  assert.equal(expandCjkBoxDrawing('┌──┐'), '┌─────┐ ');
   assert.equal(expandCjkBoxDrawing('│'), '│ ');
+  assert.equal(expandCjkBoxDrawing('└──┘'), '└─────┘ ');
 });
 
 test('Telnet 状态机应在收到 login: 与 Password: 时自动填入账号密码并执行后续脚本', async () => {
