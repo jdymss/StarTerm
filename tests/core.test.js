@@ -18,7 +18,7 @@ const {
   TELNET,
 } = require('../src/main/terminalManager');
 const { PrintCaptureStream, saveCapturedPrintJob } = require('../src/main/printCapture');
-const { isEastAsianAmbiguousWide, isCjkDoubleByteEncoding, expandCjkBoxDrawing } = require('../src/main/cjkWidth');
+const { isEastAsianAmbiguousWide, isCjkDoubleByteEncoding, expandCjkBoxDrawing, repairErpBrokenBoxChars } = require('../src/main/cjkWidth');
 const { DebugLogger, redactSensitive } = require('../src/main/debugLogger');
 const {
   stripAnsiForPrint,
@@ -410,6 +410,19 @@ test('cjkWidth 应正确区分 BIG5 双字节制表符展开与 VT100 单列制�
   assert.equal(expandCjkBoxDrawing('┌──┐'), '┌─────┐ ');
   assert.equal(expandCjkBoxDrawing('│'), '│ ');
   assert.equal(expandCjkBoxDrawing('└──┘'), '└─────┘ ');
+  // 兼容修复 TipTop ERP 漏发 ESC(0 导致的第 1 列孤立 l/x/m 与超长分隔虚线
+  const repaired = repairErpBrokenBoxChars(
+    '\x1b[3;1H\x1b[33ml\x1b[3;2H────\x1b[4;1Hx\x1b[4;2H  RN1-QC0004\x1b[18;1H' +
+      '-'.repeat(30) +
+      '\x1b[20;1Hm\x1b[20;2H────\x1b[24;1Hlogin: \x1b[24;1Hls'
+  );
+  assert.ok(repaired.includes('\x1b[3;1H\x1b[33m┌\x1b[3;2H'));
+  assert.ok(repaired.includes('\x1b[4;1H│\x1b[4;2H'));
+  assert.ok(repaired.includes('\x1b[20;1H└\x1b[20;2H'));
+  assert.ok(repaired.includes('─'.repeat(30)));
+  assert.ok(repaired.includes('RN1-QC0004'));
+  assert.ok(repaired.includes('login: '));
+  assert.ok(repaired.includes('\x1b[24;1Hls'));
 });
 
 test('Telnet 状态机应在收到 login: 与 Password: 时自动填入账号密码并执行后续脚本', async () => {

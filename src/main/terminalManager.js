@@ -6,7 +6,7 @@ const path = require('path');
 const iconv = require('iconv-lite');
 const { Client: SSHClient } = require('ssh2');
 const { PrintCaptureStream, saveCapturedPrintJob } = require('./printCapture');
-const { isCjkDoubleByteEncoding, expandCjkBoxDrawing } = require('./cjkWidth');
+const { isCjkDoubleByteEncoding, expandCjkBoxDrawing, repairErpBrokenBoxChars } = require('./cjkWidth');
 const { AttrStyleTransformer } = require('./attrStyle');
 
 /**
@@ -220,7 +220,7 @@ class TerminalManager {
     if (!buf || buf.length === 0) return '';
     let decoded = session.decoder.write(buf);
     if (isCjkDoubleByteEncoding(session.encoding)) {
-      decoded = expandCjkBoxDrawing(decoded);
+      decoded = repairErpBrokenBoxChars(expandCjkBoxDrawing(decoded));
     }
     if (!session.attrTransformer) {
       session.attrTransformer = new AttrStyleTransformer(() => this.getAttrSettings());
@@ -234,7 +234,7 @@ class TerminalManager {
     const freshDecoder = iconv.getDecoder(session.encoding);
     let rawText = freshDecoder.write(Buffer.concat(session.rawHistory));
     if (isCjkDoubleByteEncoding(session.encoding)) {
-      rawText = expandCjkBoxDrawing(rawText);
+      rawText = repairErpBrokenBoxChars(expandCjkBoxDrawing(rawText));
     }
     session.decoder = freshDecoder;
     session.attrTransformer = new AttrStyleTransformer(() => this.getAttrSettings());

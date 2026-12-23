@@ -86,9 +86,32 @@
     return String(text).replace(/[\u2500-\u257f]/g, (ch) => CJK_BOX_EXPAND_MAP[ch] || ch);
   }
 
+  /**
+   * 兼容修复部分 TipTop ERP 主机（如旧版 termcap/curses）漏发 ESC(0 导致的左边框孤立字母：
+   * - 仅匹配明确光标定位到第 1 列（ESC[行;1H）且紧跟控制序列/横线/换行的单个 l / x / m
+   * - 将连续 >= 20 个 ASCII 连字符（菜单分隔线）转换为实线 ─
+   * 不影响正常英文单词、提示符、短横线单号（如 RN1-QC0004）或命令参数。
+   */
+  const ERP_COL1_BOX_MAP = {
+    l: '\u250c', // ┌
+    x: '\u2502', // │
+    m: '\u2514', // └
+  };
+
+  function repairErpBrokenBoxChars(text) {
+    if (!text) return '';
+    return String(text)
+      .replace(
+        /(\x1b\[\d+;1H(?:\x1b\[[0-9;]*m)*)([lxm])(?=\x1b\[|\r|\n|[\u2500-]{2}| {2})/g,
+        (_, prefix, ch) => `${prefix}${ERP_COL1_BOX_MAP[ch]}`
+      )
+      .replace(/-{20,}/g, (run) => '\u2500'.repeat(run.length));
+  }
+
   return {
     isEastAsianAmbiguousWide,
     isCjkDoubleByteEncoding,
     expandCjkBoxDrawing,
+    repairErpBrokenBoxChars,
   };
 });
