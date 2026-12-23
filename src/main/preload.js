@@ -29,6 +29,8 @@ contextBridge.exposeInMainWorld('nettermAPI', {
   browseLaunchProgram: () => ipcRenderer.invoke('dialog:browse-program'),
   openPathExternal: (filePath) => ipcRenderer.invoke('shell:open-path', filePath),
   showItemInFolder: (filePath) => ipcRenderer.invoke('shell:show-in-folder', filePath),
+  writeClipboard: (text) => ipcRenderer.invoke('clipboard:write', text),
+  readClipboard: () => ipcRenderer.invoke('clipboard:read'),
   listPrinters: () => ipcRenderer.invoke('printers:list'),
   printScreenText: (payload) => ipcRenderer.invoke('printers:print-screen', payload),
   sendTestPrint: (printSettings) => ipcRenderer.invoke('printers:test', printSettings),

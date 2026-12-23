@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
-const { app, BrowserWindow, Menu, ipcMain, dialog, screen, shell } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, screen, shell, clipboard } = require('electron');
 const { VaultManager } = require('./vault');
 const { TerminalManager, expandMacroCommand } = require('./terminalManager');
 const { DEFAULT_SCHEMES, parseColorIni } = require('./colorParser');
@@ -328,6 +328,15 @@ function registerIpcHandlers() {
   ipcMain.handle('shell:show-in-folder', (_, filePath) => {
     if (filePath) shell.showItemInFolder(filePath);
     return true;
+  });
+
+  ipcMain.handle('clipboard:write', (_, text) => {
+    clipboard.writeText(String(text || ''));
+    return true;
+  });
+
+  ipcMain.handle('clipboard:read', () => {
+    return clipboard.readText() || '';
   });
 
   ipcMain.handle('printers:list', async (event) => {

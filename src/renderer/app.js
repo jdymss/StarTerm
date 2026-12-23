@@ -305,6 +305,8 @@
         if (sx > sy * maxRatio) sx = sy * maxRatio;
         if (sy > sx * maxRatio) sy = sx * maxRatio;
 
+        session.scaleX = sx;
+        session.scaleY = sy;
         curXtermEl.style.transformOrigin = 'center center';
         curXtermEl.style.transform = `scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
 
@@ -319,6 +321,8 @@
       return;
     }
 
+    session.scaleX = 1;
+    session.scaleY = 1;
     session.pane.classList.remove('fixed-grid-pane');
     const xtermEl = session.pane.querySelector('.xterm');
     if (xtermEl) {
@@ -485,6 +489,8 @@
       protocol,
       encoding,
       resizeMode,
+      scaleX: 1,
+      scaleY: 1,
       connectPayload: { ...connectPayload, encoding, termType },
       term,
       fitAddon,
@@ -496,12 +502,47 @@
       resizeObserver: null,
     };
 
-    // 断线回车快速重连 + BackSpace 模式支持
+    // 修正 xterm.js 在 CSS transform: scale(sx, sy) 铺满模式下的鼠标选区坐标偏移
+    const mouseService = term._core?._mouseService;
+    if (mouseService && typeof mouseService.getCoords === 'function') {
+      const origGetCoords = mouseService.getCoords.bind(mouseService);
+      mouseService.getCoords = (event, element, colCount, rowCount, isSelection) => {
+        const sx = session.scaleX || 1;
+        const sy = session.scaleY || 1;
+        if ((Math.abs(sx - 1) > 0.001 || Math.abs(sy - 1) > 0.001) && element && event) {
+          const rect = element.getBoundingClientRect();
+          const scaledEvent = {
+            clientX: rect.left + (event.clientX - rect.left) / sx,
+            clientY: rect.top + (event.clientY - rect.top) / sy,
+          };
+          return origGetCoords(scaledEvent, element, colCount, rowCount, isSelection);
+        }
+        return origGetCoords(event, element, colCount, rowCount, isSelection);
+      };
+    }
+
+    // 断线回车快速重连 + 有选中文本时 Ctrl+C 自动复制 + BackSpace 模式支持
     term.attachCustomKeyEventHandler((ev) => {
       if (ev.type === 'keydown' && session.status === 'disconnected' && ev.key === 'Enter') {
         ev.preventDefault();
         handleAction('reconnect-active');
         return false;
+      }
+      if (
+        ev.type === 'keydown' &&
+        (ev.ctrlKey || ev.metaKey) &&
+        !ev.altKey &&
+        !ev.shiftKey &&
+        ev.key.toLowerCase() === 'c'
+      ) {
+        const sel = term.getSelection();
+        if (sel) {
+          ev.preventDefault();
+          api.writeClipboard(sel);
+          session.statusMessage = `已复制 ${sel.length} 个字符到剪贴板`;
+          updateStatusBar();
+          return false;
+        }
       }
       if (ev.type === 'keydown' && ev.key === 'Backspace' && session.status === 'connected') {
         if (state.settings.backspaceMode === 'bs') {
@@ -513,15 +554,17 @@
       return true;
     });
 
-    // 右键快速复制/粘贴（参考 PN300 便捷交互）
+    // 右键快速复制/粘贴（使用主进程原生剪贴板，100% 稳定兼容 Windows）
     pane.addEventListener('contextmenu', async (ev) => {
       ev.preventDefault();
       const sel = term.getSelection();
       if (sel) {
-        await navigator.clipboard.writeText(sel);
+        await api.writeClipboard(sel);
+        session.statusMessage = `已复制 ${sel.length} 个字符到剪贴板`;
+        updateStatusBar();
         term.clearSelection();
       } else {
-        const text = await navigator.clipboard.readText();
+        const text = await api.readClipboard();
         if (text) api.writeSession(sessionId, text);
       }
       term.focus();
@@ -1674,12 +1717,16 @@
       case 'copy':
         if (active) {
           const sel = active.term.getSelection();
-          if (sel) await navigator.clipboard.writeText(sel);
+          if (sel) {
+            await api.writeClipboard(sel);
+            active.statusMessage = `已复制 ${sel.length} 个字符到剪贴板`;
+            updateStatusBar();
+          }
         }
         break;
       case 'paste':
         if (active) {
-          const text = await navigator.clipboard.readText();
+          const text = await api.readClipboard();
           if (text) api.writeSession(active.id, text);
         }
         break;
