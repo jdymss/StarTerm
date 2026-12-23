@@ -102,7 +102,7 @@
     if (!text) return '';
     return String(text)
       .replace(
-        /(\x1b\[\d+;1H(?:\x1b\[[0-9;]*m)*)([lxm])(?=\x1b\[|\r|\n|[\u2500-]{2}| {2})/g,
+        /(\x1b\[\d+;1H(?:\x1b\[[0-9;]*m)* *)([lxm])(?=\x1b[\[(]|\r|\n|[\u2500-]{2}| {2})/g,
         (_, prefix, ch) => `${prefix}${ERP_COL1_BOX_MAP[ch]}`
       )
       .replace(/-{20,}/g, (run) => '\u2500'.repeat(run.length));
