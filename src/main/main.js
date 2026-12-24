@@ -455,6 +455,7 @@ function registerIpcHandlers() {
         termType: site.termType || payload.termType,
         encoding: site.encoding || payload.encoding,
         autoLogin: site.autoLogin !== false,
+        autoReconnect: site.autoReconnect !== false,
         autoLoginScript: site.autoLoginScript,
       };
     }

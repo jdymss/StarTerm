@@ -23,6 +23,8 @@ const TELNET = {
   WONT: 252,
   WILL: 251,
   SB: 250,
+  AYT: 246,
+  NOP: 241,
   SE: 240,
   OPT_BINARY: 0,
   OPT_ECHO: 1,
@@ -518,9 +520,11 @@ class TerminalManager {
         : null,
       socket,
       keepaliveTimer: null,
+      keepaliveTicks: 0,
       connectedAt: null,
       logStream: null,
       closed: false,
+      manualDisconnect: false,
     };
     session.printStream = this._createPrintStream(sessionId, () => session);
     this.sessions.set(sessionId, session);
@@ -535,8 +539,13 @@ class TerminalManager {
       const keepaliveMs = Math.max(50, Number(cfg.keepaliveMs) || 30000);
       session.keepaliveTimer = setInterval(() => {
         if (!session.closed && session.socket && !session.socket.destroyed) {
+          session.keepaliveTicks += 1;
           // 发送 RFC 854 标准 Telnet IAC NOP (0xFF 0xF1) 心跳保活，防止防火墙/路由器回收空闲连接
-          session.socket.write(Buffer.from([TELNET.IAC, 241]));
+          session.socket.write(Buffer.from([TELNET.IAC, TELNET.NOP]));
+          // 若显式启用 AYT（每 4 个周期发送一次 IAC AYT 探测 telnetd，避免干扰部分旧主机画面）
+          if (cfg.keepaliveAyt && session.keepaliveTicks % 4 === 0) {
+            session.socket.write(Buffer.from([TELNET.IAC, TELNET.AYT]));
+          }
         }
       }, keepaliveMs);
       if (typeof session.keepaliveTimer.unref === 'function') {

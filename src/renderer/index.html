@@ -220,6 +220,12 @@
               <span>启用自动登录（自动填入上方用户名和密码应答 login / Password）</span>
             </label>
           </div>
+          <div class="form-row">
+            <label class="checkbox-label">
+              <input id="site-autoreconnect-enabled" type="checkbox" checked />
+              <span>启用断线自动重连（服务器空闲踢线后 2 秒自动重连，最多连续重试 5 次）</span>
+            </label>
+          </div>
           <div id="site-telnet-warn" class="warn-banner hidden">
             ⚠️ 注意：Telnet 协议以明文传输数据与密码，若显示中文乱码请将“字符编码”切换为 BIG5 或 GBK。
           </div>

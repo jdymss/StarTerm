@@ -424,6 +424,11 @@
   async function closeSession(sessionId) {
     const session = state.sessions.get(sessionId);
     if (!session) return;
+    if (session.reconnectTimer) {
+      clearTimeout(session.reconnectTimer);
+      session.reconnectTimer = null;
+    }
+    session.manualDisconnect = true;
     await api.disconnectSession(sessionId);
     session.resizeObserver.disconnect();
     session.term.dispose();
@@ -500,6 +505,10 @@
       connectedAt: null,
       logging: false,
       resizeObserver: null,
+      autoReconnect: connectPayload.autoReconnect !== false,
+      manualDisconnect: false,
+      reconnectAttempts: 0,
+      reconnectTimer: null,
     };
 
     // 修正 xterm.js 在 CSS transform: scale(sx, sy) 铺满模式下的鼠标选区坐标偏移
@@ -745,6 +754,7 @@
     $('site-encoding').value = site ? (site.encoding || 'utf8') : 'utf8';
     $('site-autologin').value = site ? site.autoLoginScript : '';
     $('site-autologin-enabled').checked = site ? site.autoLogin !== false : true;
+    $('site-autoreconnect-enabled').checked = site ? site.autoReconnect !== false : true;
     $('site-save-feedback').classList.add('hidden');
     $('site-password-label').textContent = site && site.hasPassword
       ? '密码（已加密保存，留空则保留原密码）'
@@ -782,6 +792,7 @@
         termType: $('site-termtype').value,
         encoding: $('site-encoding').value,
         autoLogin: $('site-autologin-enabled').checked,
+        autoReconnect: $('site-autoreconnect-enabled').checked,
         autoLoginScript: $('site-autologin').value,
       });
       await loadSites();
@@ -840,6 +851,7 @@
         siteId: saved.id,
         protocol: saved.protocol,
         encoding: saved.encoding || 'utf8',
+        autoReconnect: saved.autoReconnect !== false,
       },
       saved.name
     );
@@ -1703,6 +1715,10 @@
       }
       case 'reconnect-active':
         if (active) {
+          if (active.reconnectTimer) {
+            clearTimeout(active.reconnectTimer);
+            active.reconnectTimer = null;
+          }
           const payload = { ...active.connectPayload };
           const title = active.title;
           await closeSession(active.id);
@@ -1711,6 +1727,11 @@
         break;
       case 'disconnect-active':
         if (active) {
+          if (active.reconnectTimer) {
+            clearTimeout(active.reconnectTimer);
+            active.reconnectTimer = null;
+          }
+          active.manualDisconnect = true;
           await api.disconnectSession(active.id);
         }
         break;
@@ -1870,8 +1891,47 @@
     if (status === 'connected' && !session.connectedAt) {
       session.connectedAt = Date.now();
     }
+    if (status === 'connected') {
+      session.reconnectAttempts = 0;
+      session.manualDisconnect = false;
+      if (session.reconnectTimer) {
+        clearTimeout(session.reconnectTimer);
+        session.reconnectTimer = null;
+      }
+    }
     if (status === 'disconnected') {
-      session.term.writeln(`\r\n\x1b[33m[StarTerm] ${message}（按 Enter 可快速重新连接）\x1b[0m`);
+      const canAutoReconnect =
+        session.autoReconnect &&
+        !session.manualDisconnect &&
+        session.reconnectAttempts < 5;
+      if (canAutoReconnect) {
+        session.reconnectAttempts += 1;
+        const attempt = session.reconnectAttempts;
+        const delayMs = 2000 * attempt;
+        session.statusMessage = `${message}，${Math.round(delayMs / 1000)} 秒后自动重连（第 ${attempt}/5 次）`;
+        session.term.writeln(`\r\n\x1b[33m[StarTerm] ${session.statusMessage}...\x1b[0m`);
+        if (session.reconnectTimer) clearTimeout(session.reconnectTimer);
+        session.reconnectTimer = setTimeout(async () => {
+          session.reconnectTimer = null;
+          if (!state.sessions.has(sessionId) || session.manualDisconnect) return;
+          session.status = 'connecting';
+          session.statusMessage = `正在自动重连（第 ${attempt}/5 次）...`;
+          renderTabs();
+          updateStatusBar();
+          try {
+            await api.connectSession({
+              ...session.connectPayload,
+              sessionId: session.id,
+              cols: session.resizeMode === 'fit' ? session.term.cols : 80,
+              rows: session.resizeMode === 'fixed80x25' ? 25 : session.resizeMode === 'fixed80x24' ? 24 : session.term.rows,
+            });
+          } catch (err) {
+            session.term.writeln(`\r\n\x1b[31m[自动重连失败] ${err.message}\x1b[0m`);
+          }
+        }, delayMs);
+      } else {
+        session.term.writeln(`\r\n\x1b[33m[StarTerm] ${message}（按 Enter 可快速重新连接）\x1b[0m`);
+      }
     }
     renderTabs();
     updateStatusBar();
