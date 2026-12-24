@@ -410,18 +410,22 @@ test('cjkWidth 应正确区分 BIG5 双字节制表符展开与 VT100 单列制�
   assert.equal(expandCjkBoxDrawing('┌──┐'), '┌─────┐ ');
   assert.equal(expandCjkBoxDrawing('│'), '│ ');
   assert.equal(expandCjkBoxDrawing('└──┘'), '└─────┘ ');
-  // 兼容修复 TipTop ERP 漏发 ESC(0 导致的第 1 列孤立 l/x/m（含前导空格与紧跟 ESC(0）及超长分隔虚线
+  // 兼容修复 TipTop ERP 漏发 ESC(0 导致的第 1 列孤立 l/x/m、移除多余内部分隔横线并补绘第 17 行右边框
   const repaired = repairErpBrokenBoxChars(
     '\x1b[2;1H\x1b[m\x1b[33m l\x1b(0qqq\x1b(B\x1b[3;1H\x1b[m\x1b[33m x\x1b[m\x1b[39m' +
       '\x1b[4;1H x\x1b[m\x1b[39m  RN1-QC0004\x1b[16;3H\x1b[m\x1b[33m' +
       '-'.repeat(71) +
+      '\x1b[17;42H20.使用者基本信息查詢\x1b[m\x1b[39m\x1b[K\x00' +
+      '\x1b[18;1H\x1b[m\x1b[33m│ ' + '─'.repeat(70) + '│ ' +
       '\x1b[20;1H\x1b[m\x1b[33m m\x1b(0qqq\x1b(B\x1b[24;1Hlogin: \x1b[24;1Hls'
   );
   assert.ok(repaired.includes('\x1b[2;1H\x1b[m\x1b[33m ┌\x1b(0qqq'));
   assert.ok(repaired.includes('\x1b[3;1H\x1b[m\x1b[33m │\x1b[m'));
   assert.ok(repaired.includes('\x1b[4;1H │\x1b[m'));
   assert.ok(repaired.includes('\x1b[20;1H\x1b[m\x1b[33m └\x1b(0qqq'));
-  assert.ok(repaired.includes('─'.repeat(71)));
+  assert.ok(!repaired.includes('-'.repeat(20)));
+  assert.ok(!repaired.includes('─'.repeat(20)));
+  assert.ok(repaired.includes('\x1b[17;75H\x1b[33m│\x1b[m\x1b[39m'));
   assert.ok(repaired.includes('RN1-QC0004'));
   assert.ok(repaired.includes('login: '));
   assert.ok(repaired.includes('\x1b[24;1Hls'));
