@@ -665,3 +665,39 @@ test('VaultManager 关闭主密码时应验证原密码并将凭据回切为本�
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Telnet 会话应定期发送 IAC NOP 心跳包以防止空闲掉线', async () => {
+  let nopCount = 0;
+  const server = net.createServer((socket) => {
+    socket.on('data', (chunk) => {
+      for (let i = 0; i < chunk.length - 1; i += 1) {
+        if (chunk[i] === 0xff && chunk[i + 1] === 0xf1) {
+          nopCount += 1;
+        }
+      }
+    });
+  });
+
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+
+  try {
+    const mgr = new TerminalManager({
+      onData: () => {},
+      onStatus: () => {},
+      onError: (_, msg) => assert.fail(`Unexpected error: ${msg}`),
+    });
+    mgr.connect('keepalive-test', {
+      protocol: 'telnet',
+      host: '127.0.0.1',
+      port,
+      encoding: 'big5',
+      keepaliveMs: 60,
+    });
+    await new Promise((r) => setTimeout(r, 220));
+    assert.ok(nopCount >= 2, `期望至少收到 2 次 IAC NOP 心跳，实际 ${nopCount}`);
+    mgr.disconnectAll();
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});

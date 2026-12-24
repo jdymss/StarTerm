@@ -517,6 +517,8 @@ class TerminalManager {
           }
         : null,
       socket,
+      keepaliveTimer: null,
+      connectedAt: null,
       logStream: null,
       closed: false,
     };
@@ -525,10 +527,22 @@ class TerminalManager {
     this.onStatus(sessionId, 'connecting', `正在连接 Telnet ${cfg.host}:${session.port}...`);
 
     socket.setTimeout(15000);
+    socket.setKeepAlive(true, 30000);
 
     socket.connect(session.port, cfg.host, () => {
       socket.setTimeout(0);
-      this._debug('NET', 'telnet', `[${sessionId}] TCP 连接已建立 ${cfg.host}:${session.port}`);
+      session.connectedAt = Date.now();
+      const keepaliveMs = Math.max(50, Number(cfg.keepaliveMs) || 30000);
+      session.keepaliveTimer = setInterval(() => {
+        if (!session.closed && session.socket && !session.socket.destroyed) {
+          // 发送 RFC 854 标准 Telnet IAC NOP (0xFF 0xF1) 心跳保活，防止防火墙/路由器回收空闲连接
+          session.socket.write(Buffer.from([TELNET.IAC, 241]));
+        }
+      }, keepaliveMs);
+      if (typeof session.keepaliveTimer.unref === 'function') {
+        session.keepaliveTimer.unref();
+      }
+      this._debug('NET', 'telnet', `[${sessionId}] TCP 连接已建立 ${cfg.host}:${session.port}（已开启 30s KeepAlive + IAC NOP 心跳保活）`);
       this.onStatus(
         sessionId,
         'connected',
@@ -577,8 +591,12 @@ class TerminalManager {
       this.disconnect(sessionId);
     });
 
-    socket.on('close', () => {
+    socket.on('close', (hadError) => {
       if (!session.closed) {
+        const elapsedSec = session.connectedAt
+          ? Math.round((Date.now() - session.connectedAt) / 1000)
+          : 0;
+        this._debug('WARN', 'telnet', `[${sessionId}] 连接已关闭（hadError=${Boolean(hadError)}，持续 ${elapsedSec}s）`);
         session.printStream.flush();
         const tail = session.decoder.end();
         if (tail) {
@@ -662,6 +680,10 @@ class TerminalManager {
     const session = this.sessions.get(sessionId);
     if (!session) return;
     session.closed = true;
+    if (session.keepaliveTimer) {
+      clearInterval(session.keepaliveTimer);
+      session.keepaliveTimer = null;
+    }
     if (session.logStream) {
       session.logStream.end();
       session.logStream = null;
